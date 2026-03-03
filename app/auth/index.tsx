@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
 import { View, Text, StyleSheet, TextInput, TouchableOpacity, Alert } from 'react-native';
-import { theme } from '../../components/Theme';
+import { useTheme } from '../../components/ThemeContext';
 import { supabase } from '../../supabase/client';
 
 export default function SignIn() {
+  const { theme } = useTheme();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
@@ -38,14 +39,14 @@ export default function SignIn() {
   };
 
   return (
-    <View style={styles.container}>
-      <Text style={styles.title}>Sign in to Analytics</Text>
-      <Text style={styles.subtitle}>Enter your credentials to access the dashboard</Text>
+    <View style={[styles.container, { backgroundColor: theme.background }]}>
+      <Text style={[styles.title, { color: theme.white }]}>Sign in to Analytics</Text>
+      <Text style={[styles.subtitle, { color: theme.muted }]}>Enter your credentials to access the dashboard</Text>
       
       <TextInput
-        style={styles.input}
+        style={[styles.input, { backgroundColor: theme.surface, color: theme.white }]}
         placeholder="email@example.com"
-        placeholderTextColor="#6b7280"
+        placeholderTextColor={theme.muted}
         autoCapitalize="none"
         keyboardType="email-address"
         value={email}
@@ -53,16 +54,16 @@ export default function SignIn() {
         editable={!loading}
       />
       <TextInput
-        style={styles.input}
+        style={[styles.input, { backgroundColor: theme.surface, color: theme.white }]}
         placeholder="Password"
-        placeholderTextColor="#6b7280"
+        placeholderTextColor={theme.muted}
         secureTextEntry
         value={password}
         onChangeText={setPassword}
         editable={!loading}
       />
       <TouchableOpacity 
-        style={[styles.button, loading && { opacity: 0.7 }]} 
+        style={[styles.button, { backgroundColor: theme.accent }, loading && { opacity: 0.7 }]} 
         onPress={handleSignIn} 
         disabled={loading}
       >
@@ -75,12 +76,12 @@ export default function SignIn() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: theme.background, padding: 16, justifyContent: 'center' },
-  title: { color: theme.white, fontSize: 24, fontWeight: '800', marginBottom: 8, textAlign: 'center' },
-  subtitle: { color: theme.muted, fontSize: 16, marginBottom: 24, textAlign: 'center' },
-  input: { backgroundColor: '#1b1e24', color: theme.white, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 12, marginBottom: 10 },
-  button: { backgroundColor: theme.accent, borderRadius: 12, paddingVertical: 12, alignItems: 'center' },
-  buttonText: { color: theme.white, fontWeight: '700' },
+  container: { flex: 1, padding: 16, justifyContent: 'center' },
+  title: { fontSize: 24, fontWeight: '800', marginBottom: 8, textAlign: 'center' },
+  subtitle: { fontSize: 16, marginBottom: 24, textAlign: 'center' },
+  input: { borderRadius: 10, paddingHorizontal: 12, paddingVertical: 12, marginBottom: 10 },
+  button: { borderRadius: 12, paddingVertical: 12, alignItems: 'center' },
+  buttonText: { color: '#ffffff', fontWeight: '700' },
 });
 
 

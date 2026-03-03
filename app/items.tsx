@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { StyleSheet, Text, View, FlatList, ActivityIndicator, TouchableOpacity } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { SalesLine } from '../components/Charts';
-import { theme } from '../components/Theme';
+import { useTheme } from '../components/ThemeContext';
 import { supabase } from '../supabase/client';
 
 interface OrderItem {
@@ -21,6 +22,7 @@ interface TopItem {
 }
 
 export default function ItemsScreen() {
+  const { theme } = useTheme();
   const [topItems, setTopItems] = useState<TopItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [chartData, setChartData] = useState<number[]>([100,150,120,160,180,200,220]);
@@ -148,16 +150,82 @@ export default function ItemsScreen() {
     fetchTopItems();
   }, [timeRange]);
 
+  const styles = StyleSheet.create({
+    container: { paddingBottom: 16 },
+    headerContainer: {
+      backgroundColor: theme.accent,
+      paddingHorizontal: 20,
+      paddingTop: 16,
+      paddingBottom: 16,
+      marginBottom: 16,
+    },
+    pageTitle: { color: '#ffffff', fontSize: 26, fontWeight: '800' },
+    contentPadding: { paddingHorizontal: 16 },
+    title: { color: theme.white, fontSize: 20, fontWeight: '700', marginBottom: 12 },
+    subTitle: { color: theme.text, fontWeight: '700', marginBottom: 8 },
+    card: { backgroundColor: theme.surface, borderRadius: 16, padding: 12, marginBottom: 14, borderWidth: 1, borderColor: theme.border },
+    row: { flexDirection: 'row', alignItems: 'center', paddingVertical: 10, borderTopWidth: 1, borderTopColor: theme.border, paddingHorizontal: 12, backgroundColor: theme.surface },
+    firstRow: { borderTopLeftRadius: 16, borderTopRightRadius: 16 },
+    name: { color: theme.text, flex: 1 },
+    meta: { color: theme.muted, width: 100 },
+    value: { color: theme.white, fontWeight: '700', width: 80, textAlign: 'right' },
+    segmentedContainer: {
+      flexDirection: 'row',
+      backgroundColor: theme.background,
+      borderRadius: 12,
+      padding: 6,
+      marginBottom: 16,
+      borderWidth: 1,
+      borderColor: theme.border,
+    },
+    segment: {
+      flex: 1,
+      paddingVertical: 8,
+      borderRadius: 8,
+      alignItems: 'center',
+    },
+    segmentActive: {
+      backgroundColor: theme.accent,
+    },
+    segmentText: {
+      color: theme.text,
+      fontWeight: '600',
+      fontSize: 14,
+    },
+    segmentTextActive: {
+      color: theme.white,
+    },
+    segmentDisabled: {
+      opacity: 0.5,
+    },
+    segmentTextDisabled: {
+      opacity: 0.5,
+    },
+    loadingContainer: {
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingVertical: 40,
+    },
+    loadingText: {
+      color: theme.text,
+      marginTop: 12,
+      fontSize: 16,
+    },
+  });
+
   if (loading) {
     return (
-      <View style={[styles.container, { justifyContent: 'center', alignItems: 'center' }]}>
-        <ActivityIndicator size="large" color={theme.accent} />
-        <Text style={{ color: theme.white, marginTop: 16 }}>Loading top items...</Text>
-      </View>
+      <SafeAreaView style={{ flex: 1, backgroundColor: theme.accent }} edges={['top']}>
+        <View style={{ flex: 1, backgroundColor: theme.background, justifyContent: 'center', alignItems: 'center' }}>
+          <ActivityIndicator size="large" color={theme.accent} />
+          <Text style={{ color: theme.white, marginTop: 16 }}>Loading top items...</Text>
+        </View>
+      </SafeAreaView>
     );
   }
 
   return (
+    <SafeAreaView style={{ flex: 1, backgroundColor: theme.accent }} edges={['top']}>
     <FlatList
       style={{ backgroundColor: theme.background }}
       contentContainerStyle={styles.container}
@@ -165,6 +233,10 @@ export default function ItemsScreen() {
       keyExtractor={(item, index) => item.menu_item_id || index.toString()}
       ListHeaderComponent={
         <>
+          <View style={styles.headerContainer}>
+            <Text style={styles.pageTitle}>Items</Text>
+          </View>
+          <View style={styles.contentPadding}>
           <Text style={styles.title}>Top Selling Items</Text>
           
           {/* Time Range Filter */}
@@ -208,6 +280,7 @@ export default function ItemsScreen() {
               </View>
             </>
           )}
+          </View>
         </>
       }
       renderItem={({ item, index }) => (
@@ -219,61 +292,8 @@ export default function ItemsScreen() {
       )}
       ListFooterComponent={<View style={{ height: 16 }} />}
     />
+    </SafeAreaView>
   );
 }
-
-const styles = StyleSheet.create({
-  container: { padding: 16 },
-  title: { color: theme.white, fontSize: 20, fontWeight: '700', marginBottom: 12 },
-  subTitle: { color: theme.text, fontWeight: '700', marginBottom: 8 },
-  card: { backgroundColor: theme.surface, borderRadius: 16, padding: 12, marginBottom: 14, borderWidth: 1, borderColor: theme.border },
-  row: { flexDirection: 'row', alignItems: 'center', paddingVertical: 10, borderTopWidth: 1, borderTopColor: '#1b1e24', paddingHorizontal: 12, backgroundColor: theme.surface },
-  firstRow: { borderTopLeftRadius: 16, borderTopRightRadius: 16 },
-  name: { color: theme.text, flex: 1 },
-  meta: { color: theme.muted, width: 100 },
-  value: { color: theme.white, fontWeight: '700', width: 80, textAlign: 'right' },
-  segmentedContainer: {
-    flexDirection: 'row',
-    backgroundColor: '#0b0c10',
-    borderRadius: 12,
-    padding: 6,
-    marginBottom: 16,
-    borderWidth: 1,
-    borderColor: '#1f242f',
-  },
-  segment: {
-    flex: 1,
-    paddingVertical: 8,
-    borderRadius: 8,
-    alignItems: 'center',
-  },
-  segmentActive: {
-    backgroundColor: theme.accent,
-  },
-  segmentText: {
-    color: theme.text,
-    fontWeight: '600',
-    fontSize: 14,
-  },
-  segmentTextActive: {
-    color: theme.white,
-  },
-  segmentDisabled: {
-    opacity: 0.5,
-  },
-  segmentTextDisabled: {
-    opacity: 0.5,
-  },
-  loadingContainer: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 40,
-  },
-  loadingText: {
-    color: theme.text,
-    marginTop: 12,
-    fontSize: 16,
-  },
-});
 
 

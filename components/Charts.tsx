@@ -1,24 +1,36 @@
 import React from 'react';
 import { Dimensions, StyleSheet, View } from 'react-native';
 import { LineChart, BarChart } from 'react-native-chart-kit';
-import { theme } from './Theme';
+import { useTheme } from './ThemeContext';
 
 const screenWidth = Dimensions.get('window').width;
 // Page has 16px horizontal padding and cards have 12px padding → inner width = screenWidth - 56
 const cardInnerWidth = Math.max(0, screenWidth - 56);
 
-const baseChartConfig = {
-  backgroundGradientFrom: '#111217',
-  backgroundGradientTo: '#111217',
-  color: (opacity = 1) => `rgba(255,255,255,${opacity})`,
-  labelColor: () => theme.muted,
-  decimalPlaces: 0,
-  propsForDots: { r: '3', strokeWidth: '0' },
-  propsForBackgroundLines: { strokeDasharray: '' },
-};
-
 type LineProps = { data: number[]; labels?: string[] };
 export function SalesLine({ data, labels }: LineProps) {
+  const { theme } = useTheme();
+
+  // Safety check for data
+  if (!data || !Array.isArray(data) || data.length === 0) {
+    data = [0];
+  }
+
+  const baseChartConfig = {
+    backgroundGradientFrom: theme.surface,
+    backgroundGradientTo: theme.surface,
+    color: (opacity = 1) => `rgba(255,255,255,${opacity})`,
+    labelColor: () => theme.muted,
+    decimalPlaces: 0,
+    propsForDots: { r: '3', strokeWidth: '0' },
+    propsForBackgroundLines: { strokeDasharray: '' },
+  };
+
+  const styles = StyleSheet.create({
+    container: { alignItems: 'center' },
+    chart: { borderRadius: 12, alignSelf: 'center' },
+  });
+
   return (
     <View style={styles.container}>
       <LineChart
@@ -38,6 +50,28 @@ export function SalesLine({ data, labels }: LineProps) {
 
 type BarProps = { data: number[]; labels?: string[] };
 export function WeeklyBars({ data, labels }: BarProps) {
+  const { theme } = useTheme();
+
+  // Safety check for data
+  if (!data || !Array.isArray(data) || data.length === 0) {
+    data = [0];
+  }
+
+  const baseChartConfig = {
+    backgroundGradientFrom: theme.surface,
+    backgroundGradientTo: theme.surface,
+    color: (opacity = 1) => `rgba(255,255,255,${opacity})`,
+    labelColor: () => theme.muted,
+    decimalPlaces: 0,
+    propsForDots: { r: '3', strokeWidth: '0' },
+    propsForBackgroundLines: { strokeDasharray: '' },
+  };
+
+  const styles = StyleSheet.create({
+    container: { alignItems: 'center' },
+    chart: { borderRadius: 12, alignSelf: 'center' },
+  });
+
   return (
     <View style={styles.container}>
       <BarChart
@@ -49,14 +83,11 @@ export function WeeklyBars({ data, labels }: BarProps) {
         style={styles.chart}
         withInnerLines={false}
         withHorizontalLabels={false}
+        yAxisLabel=""
+        yAxisSuffix=""
       />
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  container: { alignItems: 'center' },
-  chart: { borderRadius: 12, alignSelf: 'center' },
-});
 
 

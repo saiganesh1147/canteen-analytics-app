@@ -1,14 +1,16 @@
 import React, { useEffect, useMemo, useState, useRef } from 'react';
 import { ScrollView, StyleSheet, Text, View, TouchableOpacity, Alert } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatCard } from '../components/StatCard';
 import { SalesLine, WeeklyBars } from '../components/Charts';
-import { theme } from '../components/Theme';
+import { useTheme } from '../components/ThemeContext';
 import { supabase } from '../supabase/client';
 import { Segmented } from '../components/Segmented';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { Animated } from 'react-native';
 
 export default function Dashboard() {
+  const { theme } = useTheme();
   const [weeklyOrders, setWeeklyOrders] = useState<number[] | null>(null);
   const [weeklyLabels, setWeeklyLabels] = useState<string[] | null>(null);
   const [last5Orders, setLast5Orders] = useState<number[] | null>(null);
@@ -74,21 +76,50 @@ export default function Dashboard() {
       const endForDay = new Date(selectedDate);
       endForDay.setUTCHours(23,59,59,999);
 
+      console.log('=== Dashboard Data Fetch Started ===');
+      console.log('Range:', range);
+      console.log('Date Range:', range === '1d' ? `${startForDay.toISOString()} to ${endForDay.toISOString()}` : `${start.toISOString()} to ${now.toISOString()}`);
+
       const { data: orders, error } = await supabase
         .from('orders')
         .select('created_at,total_amount,user_id,status,payment_status')
         .gte('created_at', range === 'all' ? '2020-01-01' : (range === '1d' ? startForDay : start).toISOString())
         .lte('created_at', range === 'all' ? now.toISOString() : (range === '1d' ? endForDay : now).toISOString())
-        .eq('payment_status', 'completed')
+        .neq('status', 'cancelled')  // Exclude cancelled orders
+        // Include both completed and pending payments for analytics
+        .in('payment_status', ['completed', 'pending'])
         .order('created_at', { ascending: false })
         .limit(range === 'all' ? 2000 : range === '1y' ? 1000 : range === '1m' ? 500 : 100);
 
+      console.log('Orders Query Response:');
+      console.log('- Total orders fetched:', orders?.length || 0);
+      console.log('- Error:', error);
+
       if (error) {
+        console.error('Orders query error:', error);
         // Fallback to mock if RLS blocks or network fails
         setWeeklyOrders([20, 45, 28, 80, 99, 43, 65]);
         setRevenueSeries([120, 140, 135, 140, 160, 180, 220]);
         setTotalOrders(4818);
         setUniqueCustomers(1228);
+        setIsLoading(false);
+        return;
+      }
+
+      // Defensive check for empty data
+      if (!orders || orders.length === 0) {
+        console.log('No orders found for selected range');
+        setWeeklyOrders(Array(points).fill(0));
+        setWeeklyLabels(labels);
+        setRevenueSeries(Array(points).fill(0));
+        setRevenueLabels(labels);
+        setTotalOrders(0);
+        setUniqueCustomers(0);
+        setTotalSales(0);
+        setAvgOrderValue(0);
+        setLast5Orders(Array(5).fill(0));
+        setLast5Labels(['Mon','Tue','Wed','Thu','Fri']);
+        setIsLoading(false);
         return;
       }
 
@@ -123,22 +154,39 @@ export default function Dashboard() {
       let ordersCount = 0;
       let salesSum = 0;
       
-      orders?.forEach((o) => {
+      console.log('Processing orders for aggregation...');
+      
+      orders.forEach((o) => {
+        // Defensive check for valid order data
+        if (!o || !o.created_at) {
+          console.warn('Skipping order with missing data:', o);
+          return;
+        }
+
         const d = new Date(o.created_at as unknown as string);
         const idx = indexFor(d);
+        
+        // Calculate revenue from total_amount
+        const amt = Number(o.total_amount ?? 0);
         
         // Only add to buckets if the index is valid for the current range
         if (idx >= 0 && idx < points) {
           buckets[idx] += 1;
-          const amt = Number(o.total_amount ?? 0);
           revenue[idx] += amt;
         }
         
         // Always count totals for the entire time range
-        salesSum += Number(o.total_amount ?? 0);
+        salesSum += amt;
         ordersCount += 1;
         if (o.user_id) unique.add(String(o.user_id));
       });
+
+      console.log('Aggregation Results:');
+      console.log('- Total Revenue:', salesSum);
+      console.log('- Total Orders:', ordersCount);
+      console.log('- Unique Customers:', unique.size);
+      console.log('- Chart buckets:', buckets);
+      console.log('- Revenue series:', revenue);
 
       setWeeklyOrders(buckets);
       setWeeklyLabels(labels);
@@ -161,45 +209,78 @@ export default function Dashboard() {
       const duration = prevEndBase.getTime() - prevStartBase.getTime();
       const pStart = new Date(prevStartBase.getTime() - duration);
       const pEnd = new Date(prevEndBase.getTime() - duration);
+      console.log('Fetching comparison data for growth calculation...');
+      
       const { data: prevOrders } = await supabase
         .from('orders')
         .select('total_amount,created_at,user_id,status,payment_status')
         .gte('created_at', pStart.toISOString())
         .lte('created_at', pEnd.toISOString())
-        .eq('payment_status', 'completed')
+        .neq('status', 'cancelled')  // Exclude cancelled orders from comparison too
+        .in('payment_status', ['completed', 'pending'])  // Include both payment statuses
         .limit(100);
-      const prevSum = (prevOrders || []).reduce((a: number, o: any) => a + Number(o.total_amount || 0), 0);
-      const growth = prevSum > 0 ? ((salesSum - prevSum) / prevSum) * 100 : 0;
+      
+      console.log('Previous period orders fetched:', prevOrders?.length || 0);
+      
+      // Defensive calculation with null checks
+      const prevSum = (prevOrders || []).reduce((a: number, o: any) => {
+        if (!o || o.total_amount == null) return a;
+        return a + Number(o.total_amount);
+      }, 0);
+      
+      const growth = prevSum > 0 ? ((salesSum - prevSum) / prevSum) * 100 : (salesSum > 0 ? 100 : 0);
       setMomGrowthPct(growth);
 
       // orders growth and customers growth
       const prevOrdersCount = (prevOrders || []).length;
-      setOrdersGrowthPct(prevOrdersCount > 0 ? ((ordersCount - prevOrdersCount) / prevOrdersCount) * 100 : 0);
+      setOrdersGrowthPct(prevOrdersCount > 0 ? ((ordersCount - prevOrdersCount) / prevOrdersCount) * 100 : (ordersCount > 0 ? 100 : 0));
 
       const prevUnique = new Set<string>();
       (prevOrders || []).forEach((o: any) => {
-        if (o.user_id) prevUnique.add(String(o.user_id));
+        if (o && o.user_id) prevUnique.add(String(o.user_id));
       });
       const prevUniqueCount = prevUnique.size;
-      setCustomersGrowthPct(prevUniqueCount > 0 ? ((unique.size - prevUniqueCount) / prevUniqueCount) * 100 : 0);
+      setCustomersGrowthPct(prevUniqueCount > 0 ? ((unique.size - prevUniqueCount) / prevUniqueCount) * 100 : (unique.size > 0 ? 100 : 0));
+      
+      console.log('Growth Metrics:');
+      console.log('- Revenue Growth:', growth.toFixed(2) + '%');
+      console.log('- Orders Growth:', ((prevOrdersCount > 0 ? ((ordersCount - prevOrdersCount) / prevOrdersCount) * 100 : (ordersCount > 0 ? 100 : 0))).toFixed(2) + '%');
+      console.log('- Customers Growth:', ((prevUniqueCount > 0 ? ((unique.size - prevUniqueCount) / prevUniqueCount) * 100 : (unique.size > 0 ? 100 : 0))).toFixed(2) + '%');
+      console.log('=== Dashboard Data Fetch Complete ===');
 
       // Last 5 days orders for "Orders" chart (labels as weekdays)
+      console.log('Generating Orders chart data...');
       const dLabels: string[] = [];
       const dData: number[] = [];
+      
       for (let i = 4; i >= 0; i--) {
         const dayStart = new Date();
         dayStart.setHours(0,0,0,0);
         dayStart.setDate(dayStart.getDate() - i);
         const dayEnd = new Date(dayStart);
         dayEnd.setHours(23,59,59,999);
-        const count = (orders || []).filter((o: any) => {
-          const t = new Date(o.created_at).getTime();
-          return t >= dayStart.getTime() && t <= dayEnd.getTime();
+        
+        // Defensive filtering with proper null checks
+        const count = orders.filter((o: any) => {
+          if (!o || !o.created_at) return false;
+          try {
+            const t = new Date(o.created_at).getTime();
+            return t >= dayStart.getTime() && t <= dayEnd.getTime();
+          } catch (e) {
+            console.warn('Invalid date in order:', o.created_at);
+            return false;
+          }
         }).length;
+        
         const wd = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][dayStart.getDay()];
         dLabels.push(wd);
         dData.push(count);
       }
+      
+      console.log('Orders Chart:');
+      console.log('- Labels:', dLabels);
+      console.log('- Data:', dData);
+      
       setLast5Labels(dLabels);
       setLast5Orders(dData);
     };
@@ -298,98 +379,115 @@ export default function Dashboard() {
       animateCustomers();
     }
   }, [uniqueCustomers]);
+
+  const styles = StyleSheet.create({
+    container: { backgroundColor: theme.background, paddingBottom: 32 },
+    headerContainer: {
+      backgroundColor: theme.accent,
+      paddingHorizontal: 20,
+      paddingTop: 16,
+      paddingBottom: 16,
+      marginBottom: 16,
+    },
+    pageTitle: { color: '#ffffff', fontSize: 26, fontWeight: '800' },
+    contentPadding: { paddingHorizontal: 16 },
+    actionRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+    actionBtn: { paddingHorizontal: 12, paddingVertical: 8, backgroundColor: theme.surface, borderRadius: 12 },
+    primaryBtn: { backgroundColor: theme.accent },
+    actionText: { color: theme.text, fontWeight: '600' },
+    primaryText: { color: theme.white },
+    card: { backgroundColor: theme.surface, borderRadius: 16, padding: 12, marginTop: 14, borderWidth: 1, borderColor: theme.border },
+    cardTitle: { color: theme.text, fontSize: 16, fontWeight: '700', marginBottom: 6 },
+    kpi: { color: theme.white, fontSize: 40, fontWeight: '900', marginTop: 8, marginBottom: 12 },
+    trendPositive: { color: theme.positive, fontSize: 13, opacity: 0.7, marginBottom: 16, fontWeight: '600' },
+    trendNegative: { color: '#ef4444', fontSize: 13, opacity: 0.7, marginBottom: 16, fontWeight: '600' },
+    grid: { flexDirection: 'row', gap: 12, marginTop: 14 },
+  });
+
   return (
-    <View style={{ flex: 1 }}>
-    <ScrollView contentContainerStyle={styles.container}>
-      <Text style={styles.pageTitle}>Canteen Overview</Text>
-      <View style={styles.actionRow}>
-        <TouchableOpacity style={styles.actionBtn} onPress={() => setShowPicker(true)}><Text style={styles.actionText}>Filter</Text></TouchableOpacity>
-        <TouchableOpacity style={[styles.actionBtn, styles.primaryBtn]} onPress={() => Alert.alert('Export', 'Exporting...')}><Text style={[styles.actionText, styles.primaryText]}>Export</Text></TouchableOpacity>
-        <TouchableOpacity style={[styles.actionBtn, { backgroundColor: '#ef4444' }]} onPress={async () => {
-          try {
-            await supabase.auth.signOut();
-            console.log('Manual logout successful');
-          } catch (error) {
-            console.log('Logout error:', error);
-          }
-        }}><Text style={[styles.actionText, { color: theme.white }]}>Logout</Text></TouchableOpacity>
-      </View>
+    <SafeAreaView style={{ flex: 1, backgroundColor: theme.accent }} edges={['top']}>
+      <ScrollView style={{ backgroundColor: theme.background }} contentContainerStyle={styles.container}>
+        <View style={styles.headerContainer}>
+          <Text style={styles.pageTitle}>Dashboard</Text>
+        </View>
+        <View style={styles.contentPadding}>
+          <View style={styles.actionRow}>
+            <TouchableOpacity style={styles.actionBtn} onPress={() => setShowPicker(true)}><Text style={styles.actionText}>Filter</Text></TouchableOpacity>
+            <TouchableOpacity style={[styles.actionBtn, styles.primaryBtn]} onPress={() => Alert.alert('Export', 'Exporting...')}><Text style={[styles.actionText, styles.primaryText]}>Export</Text></TouchableOpacity>
+          </View>
 
-      <View style={styles.card}>
-        <Text style={styles.cardTitle}>Total Revenue</Text>
-        <Segmented
-          options={[
-            { key: '1d', label: 'Today' },
-            { key: '1w', label: 'Week' },
-            { key: '1m', label: 'Month' },
-            { key: '1y', label: 'Year' },
-            { key: 'all', label: 'All' },
-          ] as const}
-          value={range}
-          onChange={(val) => setRange(val)}
-          style={{ marginTop: 8, marginBottom: 8 }}
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>Total Revenue</Text>
+          <Segmented
+            options={[
+              { key: '1d', label: 'Today' },
+              { key: '1w', label: 'Week' },
+              { key: '1m', label: 'Month' },
+              { key: '1y', label: 'Year' },
+              { key: 'all', label: 'All' },
+            ] as const}
+            value={range}
+            onChange={(val) => setRange(val)}
+            style={{ marginTop: 8, marginBottom: 8 }}
+          />
+          <Text style={styles.kpi}>{formatINR(animatedRevenue)}</Text>
+          <Text style={momGrowthPct >= 0 ? styles.trendPositive : styles.trendNegative}>
+            {(momGrowthPct >= 0 ? '+' : '') + momGrowthPct.toFixed(1)}% from last {rangeLabel(range)}
+          </Text>
+          {revenueSeries && revenueSeries.length > 0 ? (
+            <SalesLine data={revenueSeries} labels={revenueLabels ?? undefined} />
+          ) : (
+            <View style={{ padding: 20, alignItems: 'center' }}>
+              <Text style={{ color: theme.muted, fontSize: 14 }}>No data available</Text>
+            </View>
+          )}
+        </View>
+
+        <View style={styles.grid}>
+          <View style={{ flex: 1 }}>
+            <StatCard
+              label="Total Orders"
+              value={animatedOrders.toLocaleString()}
+              trend={`${ordersGrowthPct >= 0 ? '+' : ''}${ordersGrowthPct.toFixed(1)}%`}
+              positive={(ordersGrowthPct ?? 0) >= 0}
+            />
+          </View>
+          <View style={{ flex: 1 }}>
+            <StatCard
+              label="Customers"
+              value={animatedCustomers.toLocaleString()}
+              trend={`${customersGrowthPct >= 0 ? '+' : ''}${customersGrowthPct.toFixed(1)}%`}
+              positive={(customersGrowthPct ?? 0) >= 0}
+            />
+          </View>
+        </View>
+
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>Orders</Text>
+          {last5Orders && last5Orders.length > 0 ? (
+            <WeeklyBars data={last5Orders} labels={last5Labels ?? ['','','','','']} />
+          ) : (
+            <View style={{ padding: 20, alignItems: 'center' }}>
+              <Text style={{ color: theme.muted, fontSize: 14 }}>No data available</Text>
+            </View>
+          )}
+        </View>
+        </View>
+      </ScrollView>
+      {showPicker && (
+        <DateTimePicker
+          value={selectedDate}
+          mode="date"
+          display="spinner"
+          onChange={(_, d) => {
+            if (d) setSelectedDate(d);
+            setShowPicker(false);
+          }}
         />
-        <Text style={styles.kpi}>{formatINR(animatedRevenue)}</Text>
-        <Text style={momGrowthPct >= 0 ? styles.trendPositive : styles.trendNegative}>
-          {(momGrowthPct >= 0 ? '+' : '') + momGrowthPct.toFixed(1)}% from last {rangeLabel(range)}
-        </Text>
-        <SalesLine data={revenueSeries ?? [120, 140, 135, 140, 160, 180, 220]} labels={revenueLabels ?? undefined} />
-      </View>
-
-      <View style={styles.grid}>
-        <View style={{ flex: 1 }}>
-          <StatCard
-            label="Total Orders"
-            value={animatedOrders.toLocaleString()}
-            trend={`${ordersGrowthPct >= 0 ? '+' : ''}${ordersGrowthPct.toFixed(1)}%`}
-            positive={(ordersGrowthPct ?? 0) >= 0}
-          />
-        </View>
-        <View style={{ flex: 1 }}>
-          <StatCard
-            label="Customers"
-            value={animatedCustomers.toLocaleString()}
-            trend={`${customersGrowthPct >= 0 ? '+' : ''}${customersGrowthPct.toFixed(1)}%`}
-            positive={(customersGrowthPct ?? 0) >= 0}
-          />
-        </View>
-      </View>
-
-      <View style={styles.card}>
-        <Text style={styles.cardTitle}>Orders</Text>
-        <WeeklyBars data={last5Orders ?? [0,0,0,0,0]} labels={last5Labels ?? ['','','','','']} />
-      </View>
-    </ScrollView>
-    {showPicker && (
-      <DateTimePicker
-        value={selectedDate}
-        mode="date"
-        display="spinner"
-        onChange={(_, d) => {
-          if (d) setSelectedDate(d);
-          setShowPicker(false);
-        }}
-      />
-    )}
-    </View>
+      )}
+    </SafeAreaView>
   );
 }
-
-const styles = StyleSheet.create({
-  container: { padding: 16, backgroundColor: theme.background, paddingBottom: 32 },
-  pageTitle: { color: theme.white, fontSize: 22, fontWeight: '700', marginBottom: 12 },
-  actionRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  actionBtn: { paddingHorizontal: 12, paddingVertical: 8, backgroundColor: '#1b1e24', borderRadius: 12 },
-  primaryBtn: { backgroundColor: theme.accent },
-  actionText: { color: theme.text, fontWeight: '600' },
-  primaryText: { color: theme.white },
-  card: { backgroundColor: theme.surface, borderRadius: 16, padding: 12, marginTop: 14, borderWidth: 1, borderColor: theme.border },
-  cardTitle: { color: theme.text, fontSize: 16, fontWeight: '700', marginBottom: 6 },
-  kpi: { color: theme.white, fontSize: 26, fontWeight: '800', marginBottom: 4 },
-  trendPositive: { color: theme.positive, marginBottom: 8, fontWeight: '600' },
-  trendNegative: { color: '#ef4444', marginBottom: 8, fontWeight: '600' },
-  grid: { flexDirection: 'row', gap: 12, marginTop: 14 },
-});
 
 function formatINR(amount: number) {
   try {

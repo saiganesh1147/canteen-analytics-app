@@ -1,13 +1,15 @@
 import React, { useEffect, useState } from 'react';
 import { Tabs } from 'expo-router';
-import { theme } from '../components/Theme';
+import { ThemeProvider, useTheme } from '../components/ThemeContext';
 import { Text, View, ActivityIndicator } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { supabase } from '../supabase/client';
 import { Stack } from 'expo-router';
 import SignIn from './auth/index';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 
-export default function Layout() {
+function AppContent() {
+  const { theme } = useTheme();
   const [session, setSession] = useState<any>(null);
   const [initializing, setInitializing] = useState(true);
 
@@ -60,28 +62,35 @@ export default function Layout() {
   return (
     <Tabs
       screenOptions={{
-        headerStyle: { backgroundColor: theme.surface },
-        headerTintColor: theme.white,
-        tabBarStyle: { backgroundColor: theme.surface, borderTopColor: '#1f242f' },
+        headerShown: false,
+        tabBarStyle: { 
+          backgroundColor: theme.surface, 
+          borderTopColor: theme.border,
+          borderTopWidth: 1,
+        },
         tabBarActiveTintColor: theme.accent,
         tabBarInactiveTintColor: theme.muted,
+        tabBarLabelStyle: {
+          fontSize: 12,
+          fontWeight: '600',
+        },
+        tabBarIconStyle: {
+          opacity: 1,
+        },
         sceneStyle: { backgroundColor: theme.background },
-        headerRight: () => (
-          <Text
-            onPress={async () => { try { await supabase.auth.signOut(); } catch {} }}
-            style={{ color: theme.accent, fontWeight: '700', marginRight: 12 }}
-          >
-            Logout
-          </Text>
-        ),
       }}
     >
       <Tabs.Screen
         name="index"
         options={{
           title: 'Dashboard',
-          tabBarIcon: ({ color, size, focused }) => (
-            <MaterialCommunityIcons name={focused ? 'view-dashboard' : 'view-dashboard-outline'} color={color} size={20} />
+          tabBarIcon: ({ color, focused }) => (
+            <MaterialCommunityIcons 
+              name={focused ? 'view-dashboard' : 'view-dashboard-outline'} 
+              color={color} 
+              size={20}
+              style={{ opacity: focused ? 1 : 0.6 }}
+            />
           ),
         }}
       />
@@ -89,26 +98,13 @@ export default function Layout() {
         name="items"
         options={{
           title: 'Items',
-          tabBarIcon: ({ color }) => (
-            <MaterialCommunityIcons name="food" color={color} size={20} />
-          ),
-        }}
-      />
-      <Tabs.Screen
-        name="orders"
-        options={{
-          title: 'Orders',
-          tabBarIcon: ({ color }) => (
-            <MaterialCommunityIcons name="clipboard-text" color={color} size={20} />
-          ),
-        }}
-      />
-      <Tabs.Screen
-        name="customers"
-        options={{
-          title: 'Customers',
-          tabBarIcon: ({ color }) => (
-            <MaterialCommunityIcons name="account-group" color={color} size={20} />
+          tabBarIcon: ({ color, focused }) => (
+            <MaterialCommunityIcons 
+              name="food" 
+              color={color} 
+              size={20}
+              style={{ opacity: focused ? 1 : 0.6 }}
+            />
           ),
         }}
       />
@@ -116,11 +112,78 @@ export default function Layout() {
         name="reports"
         options={{
           title: 'Reports',
-          tabBarIcon: ({ color }) => (
-            <MaterialCommunityIcons name="file-chart" color={color} size={20} />
+          tabBarIcon: ({ color, focused }) => (
+            <MaterialCommunityIcons 
+              name="file-chart" 
+              color={color} 
+              size={20}
+              style={{ opacity: focused ? 1 : 0.6 }}
+            />
           ),
         }}
       />
+      <Tabs.Screen
+        name="stock"
+        options={{
+          title: 'Stock',
+          tabBarIcon: ({ color, focused }) => (
+            <MaterialCommunityIcons 
+              name="package-variant" 
+              color={color} 
+              size={20}
+              style={{ opacity: focused ? 1 : 0.6 }}
+            />
+          ),
+        }}
+      />
+      <Tabs.Screen
+        name="profile"
+        options={{
+          title: 'Profile',
+          tabBarIcon: ({ color, focused }) => (
+            <MaterialCommunityIcons 
+              name="account-circle" 
+              color={color} 
+              size={20}
+              style={{ opacity: focused ? 1 : 0.6 }}
+            />
+          ),
+        }}
+      />
+      <Tabs.Screen
+        name="orders"
+        options={{
+          href: null,
+        }}
+      />
+      <Tabs.Screen
+        name="customers"
+        options={{
+          href: null,
+        }}
+      />
+      <Tabs.Screen
+        name="edit-profile"
+        options={{
+          href: null,
+        }}
+      />
+      <Tabs.Screen
+        name="auth"
+        options={{
+          href: null,
+        }}
+      />
     </Tabs>
+  );
+}
+
+export default function Layout() {
+  return (
+    <SafeAreaProvider>
+      <ThemeProvider>
+        <AppContent />
+      </ThemeProvider>
+    </SafeAreaProvider>
   );
 }

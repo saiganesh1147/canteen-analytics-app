@@ -1,6 +1,6 @@
 import React from 'react';
 import { View, TouchableOpacity, Text, StyleSheet, ViewStyle } from 'react-native';
-import { theme } from './Theme';
+import { useTheme } from './ThemeContext';
 
 type Option<T extends string> = { key: T; label: string };
 
@@ -12,6 +12,23 @@ type Props<T extends string> = {
 };
 
 export function Segmented<T extends string>({ options, value, onChange, style }: Props<T>) {
+  const { theme } = useTheme();
+
+  const styles = StyleSheet.create({
+    segmented: {
+      backgroundColor: theme.background,
+      borderRadius: 12,
+      padding: 6,
+      flexDirection: 'row',
+      gap: 6,
+      borderWidth: 1,
+      borderColor: theme.border,
+    },
+    segment: { flex: 1, paddingVertical: 8, borderRadius: 8, alignItems: 'center' },
+    segmentActive: { backgroundColor: theme.accent },
+    segmentText: { color: theme.muted, fontWeight: '600', opacity: 0.8 },
+    segmentTextActive: { color: '#ffffff', opacity: 1 },
+  });
   return (
     <View style={[styles.segmented, style]}> 
       {options.map(({ key, label }) => (
@@ -26,22 +43,6 @@ export function Segmented<T extends string>({ options, value, onChange, style }:
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  segmented: {
-    backgroundColor: '#0b0c10',
-    borderRadius: 12,
-    padding: 6,
-    flexDirection: 'row',
-    gap: 6,
-    borderWidth: 1,
-    borderColor: '#1f242f',
-  },
-  segment: { flex: 1, paddingVertical: 8, borderRadius: 8, alignItems: 'center' },
-  segmentActive: { backgroundColor: theme.accent },
-  segmentText: { color: theme.text, fontWeight: '600' },
-  segmentTextActive: { color: theme.white },
-});
 
 
 

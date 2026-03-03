@@ -1,6 +1,6 @@
 import React from 'react';
 import { View, Text, Image, StyleSheet } from 'react-native';
-import { theme } from './Theme';
+import { useTheme } from './ThemeContext';
 
 export type Customer = {
   id: string;
@@ -14,6 +14,25 @@ export type Customer = {
 type Props = { customers: Customer[] };
 
 export function Customers({ customers }: Props) {
+  const { theme } = useTheme();
+
+  const styles = StyleSheet.create({
+    container: { backgroundColor: theme.surface, borderRadius: 16, borderWidth: 1, borderColor: theme.border },
+    row: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 12,
+      paddingVertical: 10,
+      paddingHorizontal: 12,
+      borderTopWidth: 1,
+      borderTopColor: theme.border,
+    },
+    avatar: { width: 36, height: 36, borderRadius: 18, backgroundColor: theme.border },
+    name: { color: theme.text, fontWeight: '700' },
+    handle: { color: theme.muted },
+    payment: { color: theme.text, width: 80, textAlign: 'right', marginRight: 8 },
+    ends: { color: theme.muted },
+  });
   return (
     <View style={styles.container}>
       {customers.map((c) => (
@@ -30,24 +49,6 @@ export function Customers({ customers }: Props) {
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  container: { backgroundColor: theme.surface, borderRadius: 16, borderWidth: 1, borderColor: theme.border },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    paddingVertical: 10,
-    paddingHorizontal: 12,
-    borderTopWidth: 1,
-    borderTopColor: '#1b1e24',
-  },
-  avatar: { width: 36, height: 36, borderRadius: 18, backgroundColor: '#222' },
-  name: { color: theme.text, fontWeight: '700' },
-  handle: { color: theme.muted },
-  payment: { color: theme.text, width: 80, textAlign: 'right', marginRight: 8 },
-  ends: { color: theme.muted },
-});
 
 
 

@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { ScrollView, StyleSheet, Text, View, TextInput, TouchableOpacity } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { Customers } from '../components/Customers';
-import { theme } from '../components/Theme';
+import { useTheme } from '../components/ThemeContext';
 
 const base = [
   { id: '1', name: 'Alice Smith', handle: '@alicesmith', payment: 'visa', ends: '12/24', avatar: 'https://i.pravatar.cc/100?img=1' },
@@ -10,33 +11,49 @@ const base = [
 ];
 
 export default function CustomersScreen() {
+  const { theme } = useTheme();
   const [search, setSearch] = useState('');
+
+  const styles = StyleSheet.create({
+    container: { padding: 16, backgroundColor: theme.background, paddingBottom: 80 },
+    headerContainer: {
+      backgroundColor: '#ff6b35',
+      paddingHorizontal: 20,
+      paddingTop: 16,
+      paddingBottom: 16,
+    },
+    pageTitle: {
+      color: '#ffffff',
+      fontSize: 24,
+      fontWeight: '700',
+    },
+    searchWrap: { paddingBottom: 8 },
+    search: { backgroundColor: theme.surface, borderRadius: 10, color: theme.white, paddingHorizontal: 12, paddingVertical: 10 },
+    fab: { position: 'absolute', right: 20, bottom: 20, width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },
+  });
+
   return (
-    <ScrollView contentContainerStyle={styles.container} style={{ backgroundColor: theme.background }}>
-      <Text style={styles.title}>Customers</Text>
-      <View style={styles.searchWrap}>
-        <TextInput
-          placeholder="Search..."
-          placeholderTextColor="#6b7280"
-          style={styles.search}
-          value={search}
-          onChangeText={setSearch}
-        />
+    <SafeAreaView style={{ flex: 1, backgroundColor: '#ff6b35' }} edges={['top']}>
+      <View style={styles.headerContainer}>
+        <Text style={styles.pageTitle}>Customers</Text>
       </View>
-      <Customers customers={base.filter(c => (c.name + c.handle).toLowerCase().includes(search.toLowerCase()))} />
-      <TouchableOpacity style={[styles.fab, { backgroundColor: theme.accent }]}>
-        <Text style={{ color: theme.white, fontWeight: '700' }}>+</Text>
-      </TouchableOpacity>
-    </ScrollView>
+      <ScrollView contentContainerStyle={styles.container} style={{ backgroundColor: theme.background }}>
+        <View style={styles.searchWrap}>
+          <TextInput
+            placeholder="Search..."
+            placeholderTextColor="#6b7280"
+            style={styles.search}
+            value={search}
+            onChangeText={setSearch}
+          />
+        </View>
+        <Customers customers={base.filter(c => (c.name + c.handle).toLowerCase().includes(search.toLowerCase()))} />
+        <TouchableOpacity style={[styles.fab, { backgroundColor: theme.accent }]}>
+          <Text style={{ color: theme.white, fontWeight: '700' }}>+</Text>
+        </TouchableOpacity>
+      </ScrollView>
+    </SafeAreaView>
   );
 }
-
-const styles = StyleSheet.create({
-  container: { padding: 16, backgroundColor: theme.background, paddingBottom: 80 },
-  title: { color: theme.white, fontSize: 20, fontWeight: '700', marginBottom: 12 },
-  searchWrap: { paddingBottom: 8 },
-  search: { backgroundColor: '#1b1e24', borderRadius: 10, color: theme.white, paddingHorizontal: 12, paddingVertical: 10 },
-  fab: { position: 'absolute', right: 20, bottom: 20, width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },
-});
 
 

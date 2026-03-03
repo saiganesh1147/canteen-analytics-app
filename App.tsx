@@ -5,9 +5,10 @@ import { Header } from './components/Header';
 import { StatCard } from './components/StatCard';
 import { SalesLine, WeeklyBars } from './components/Charts';
 import { Customers } from './components/Customers';
-import { theme } from './components/Theme';
+import { ThemeProvider, useTheme } from './components/ThemeContext';
 
-export default function App() {
+function AppContent() {
+  const { theme } = useTheme();
   const [timeframe, setTimeframe] = useState<'1d' | '1w' | '1m' | '1y' | 'all'>('1w');
   const [search, setSearch] = useState('');
   const [showAddUser, setShowAddUser] = useState(false);
@@ -48,6 +49,48 @@ export default function App() {
         return [20, 45, 28, 80, 99, 43, 65];
     }
   }, [timeframe]);
+
+  const styles = StyleSheet.create({
+    safeArea: { flex: 1, backgroundColor: theme.background },
+    scrollContent: { padding: 16, paddingBottom: 32 },
+    pageTitle: { color: theme.white, fontSize: 22, fontWeight: '700', marginBottom: 12 },
+    actionRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+    actionBtn: { paddingHorizontal: 12, paddingVertical: 8, backgroundColor: theme.surface, borderRadius: 12 },
+    primaryBtn: { backgroundColor: theme.accent },
+    actionText: { color: theme.text, fontWeight: '600' },
+    primaryText: { color: theme.white },
+    card: { backgroundColor: theme.surface, borderRadius: 16, padding: 12, marginTop: 14, borderWidth: 1, borderColor: theme.border },
+    cardHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 },
+    cardTitle: { color: theme.text, fontSize: 16, fontWeight: '700' },
+    kpi: { color: theme.white, fontSize: 28, fontWeight: '800', marginBottom: 4 },
+    trendPositive: { color: theme.positive, marginBottom: 8, fontWeight: '600' },
+    muted: { color: theme.muted },
+    grid: { flexDirection: 'row', gap: 12, marginTop: 14 },
+    searchWrap: { paddingHorizontal: 12, paddingBottom: 8 },
+    search: { backgroundColor: theme.surface, borderRadius: 10, color: theme.white, paddingHorizontal: 12, paddingVertical: 10 },
+    segmented: {
+      position: 'absolute',
+      bottom: 16,
+      left: 16,
+      right: 16,
+      backgroundColor: theme.background,
+      borderRadius: 12,
+      padding: 6,
+      flexDirection: 'row',
+      gap: 6,
+      borderWidth: 1,
+      borderColor: theme.border,
+    },
+    segment: { flex: 1, paddingVertical: 8, borderRadius: 8, alignItems: 'center' },
+    segmentActive: { backgroundColor: theme.accent },
+    segmentText: { color: theme.text, fontWeight: '600' },
+    segmentTextActive: { color: theme.white },
+    modalBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', alignItems: 'center', justifyContent: 'center' },
+    modalCard: { backgroundColor: theme.surface, borderRadius: 16, padding: 16, width: '86%', borderWidth: 1, borderColor: theme.border },
+    modalTitle: { color: theme.white, fontSize: 18, fontWeight: '700', marginBottom: 12 },
+    input: { backgroundColor: theme.surface, color: theme.white, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10, marginBottom: 10 },
+    modalActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 8 },
+  });
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -197,46 +240,12 @@ export default function App() {
   );
 }
 
-const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: theme.background },
-  scrollContent: { padding: 16, paddingBottom: 32 },
-  pageTitle: { color: theme.white, fontSize: 22, fontWeight: '700', marginBottom: 12 },
-  actionRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  actionBtn: { paddingHorizontal: 12, paddingVertical: 8, backgroundColor: '#1b1e24', borderRadius: 12 },
-  primaryBtn: { backgroundColor: theme.accent },
-  actionText: { color: theme.text, fontWeight: '600' },
-  primaryText: { color: theme.white },
-  card: { backgroundColor: theme.surface, borderRadius: 16, padding: 12, marginTop: 14, borderWidth: 1, borderColor: theme.border },
-  cardHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 },
-  cardTitle: { color: theme.text, fontSize: 16, fontWeight: '700' },
-  kpi: { color: theme.white, fontSize: 28, fontWeight: '800', marginBottom: 4 },
-  trendPositive: { color: theme.positive, marginBottom: 8, fontWeight: '600' },
-  muted: { color: theme.muted },
-  grid: { flexDirection: 'row', gap: 12, marginTop: 14 },
-  searchWrap: { paddingHorizontal: 12, paddingBottom: 8 },
-  search: { backgroundColor: '#1b1e24', borderRadius: 10, color: theme.white, paddingHorizontal: 12, paddingVertical: 10 },
-  segmented: {
-    position: 'absolute',
-    bottom: 16,
-    left: 16,
-    right: 16,
-    backgroundColor: '#0b0c10',
-    borderRadius: 12,
-    padding: 6,
-    flexDirection: 'row',
-    gap: 6,
-    borderWidth: 1,
-    borderColor: '#1f242f',
-  },
-  segment: { flex: 1, paddingVertical: 8, borderRadius: 8, alignItems: 'center' },
-  segmentActive: { backgroundColor: theme.accent },
-  segmentText: { color: theme.text, fontWeight: '600' },
-  segmentTextActive: { color: theme.white },
-  modalBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', alignItems: 'center', justifyContent: 'center' },
-  modalCard: { backgroundColor: theme.surface, borderRadius: 16, padding: 16, width: '86%', borderWidth: 1, borderColor: theme.border },
-  modalTitle: { color: theme.white, fontSize: 18, fontWeight: '700', marginBottom: 12 },
-  input: { backgroundColor: '#1b1e24', color: theme.white, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10, marginBottom: 10 },
-  modalActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 8 },
-});
+export default function App() {
+  return (
+    <ThemeProvider>
+      <AppContent />
+    </ThemeProvider>
+  );
+}
 
 
