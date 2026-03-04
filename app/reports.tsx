@@ -1,11 +1,17 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useRef } from 'react';
 import { ScrollView, StyleSheet, Text, View, TouchableOpacity, ActivityIndicator, RefreshControl, FlatList } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useTheme } from '../components/ThemeContext';
 import { supabase } from '../supabase/client';
+import { useTranslation } from 'react-i18next';
+import { useFocusEffect } from '@react-navigation/native';
+import { TimeFilter as TimeFilterComponent } from '../components/TimeFilter';
+import { AnalyticsSection } from '../components/AnalyticsSection';
+import { ScreenHeader } from '../components/ScreenHeader';
+import { SalesLine } from '../components/Charts';
 
-type TimeFilter = 'week' | 'month' | 'year' | 'all';
+type TimeFilter = '1d' | '1w' | '1m' | '1y' | 'all';
 
 interface TopSellingItem {
   menu_item_id: string;
@@ -23,26 +29,55 @@ interface SlowMovingItem {
   days_since_last_sale: number | null;
 }
 
+interface RevenueSummary {
+  totalRevenue: number;
+  totalOrders: number;
+  averageOrderValue: number;
+  revenueChange: number;
+}
+
+interface CategoryPerformance {
+  category: string;
+  revenue: number;
+  percentage: number;
+}
+
 export default function ReportsScreen() {
   const { theme } = useTheme();
-  const [timeFilter, setTimeFilter] = useState<TimeFilter>('week');
+  const { t } = useTranslation();
+  const scrollRef = useRef<ScrollView>(null);
+  const [timeFilter, setTimeFilter] = useState<TimeFilter>('1w');
   const [topItems, setTopItems] = useState<TopSellingItem[]>([]);
   const [slowMovingItems, setSlowMovingItems] = useState<SlowMovingItem[]>([]);
+  const [revenueSummary, setRevenueSummary] = useState<RevenueSummary>({
+    totalRevenue: 0,
+    totalOrders: 0,
+    averageOrderValue: 0,
+    revenueChange: 0,
+  });
+  const [salesTrendData, setSalesTrendData] = useState<number[]>([]);
+  const [salesTrendLabels, setSalesTrendLabels] = useState<string[]>([]);
+  const [categoryPerformance, setCategoryPerformance] = useState<CategoryPerformance[]>([]);
   const [loading, setLoading] = useState(true);
-  const [filterLoading, setFilterLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isInitialLoad, setIsInitialLoad] = useState(true);
 
+  useFocusEffect(
+    React.useCallback(() => {
+      scrollRef.current?.scrollTo({ y: 0, animated: false });
+    }, [])
+  );
+
   useEffect(() => {
     const fetchData = async () => {
-      if (!isInitialLoad) {
-        setFilterLoading(true);
-      }
-      await Promise.all([fetchTopSellingItems(), fetchSlowMovingItems()]);
-      if (!isInitialLoad) {
-        setFilterLoading(false);
-      }
+      await Promise.all([
+        fetchRevenueSummary(),
+        fetchSalesTrend(),
+        fetchCategoryPerformance(),
+        fetchTopSellingItems(),
+        fetchSlowMovingItems()
+      ]);
       if (isInitialLoad) {
         setIsInitialLoad(false);
       }
@@ -52,17 +87,225 @@ export default function ReportsScreen() {
 
   const getTimeFilterSQL = (filter: TimeFilter): string => {
     switch (filter) {
-      case 'week':
+      case '1d':
+        return "o.created_at >= CURRENT_DATE";
+      case '1w':
         return "o.created_at >= NOW() - INTERVAL '7 days'";
-      case 'month':
+      case '1m':
         return "o.created_at >= NOW() - INTERVAL '30 days'";
-      case 'year':
+      case '1y':
         return "o.created_at >= NOW() - INTERVAL '1 year'";
       case 'all':
         return "TRUE";
     }
   };
+  const fetchRevenueSummary = async () => {
+    try {
+      const now = new Date();
+      let startDate: Date | null = null;
+      let previousStartDate: Date | null = null;
 
+      if (timeFilter === '1d') {
+        startDate = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+        previousStartDate = new Date(startDate.getTime() - 24 * 60 * 60 * 1000);
+      } else if (timeFilter === '1w') {
+        startDate = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+        previousStartDate = new Date(startDate.getTime() - 7 * 24 * 60 * 60 * 1000);
+      } else if (timeFilter === '1m') {
+        startDate = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+        previousStartDate = new Date(startDate.getTime() - 30 * 24 * 60 * 60 * 1000);
+      } else if (timeFilter === '1y') {
+        startDate = new Date(now.getTime() - 365 * 24 * 60 * 60 * 1000);
+        previousStartDate = new Date(startDate.getTime() - 365 * 24 * 60 * 60 * 1000);
+      }
+
+      // Fetch current period orders
+      const ordersQuery = supabase
+        .from('orders')
+        .select('id, total, created_at')
+        .eq('payment_status', 'completed');
+
+      if (startDate) {
+        ordersQuery.gte('created_at', startDate.toISOString());
+      }
+
+      const { data: currentOrders, error: currentError } = await ordersQuery;
+
+      if (currentError) throw currentError;
+
+      const totalRevenue = currentOrders?.reduce((sum, order) => sum + (Number(order.total) || 0), 0) || 0;
+      const totalOrders = currentOrders?.length || 0;
+      const averageOrderValue = totalOrders > 0 ? totalRevenue / totalOrders : 0;
+
+      // Fetch previous period for comparison
+      let revenueChange = 0;
+      if (previousStartDate && startDate) {
+        const prevQuery = supabase
+          .from('orders')
+          .select('total')
+          .eq('payment_status', 'completed')
+          .gte('created_at', previousStartDate.toISOString())
+          .lt('created_at', startDate.toISOString());
+
+        const { data: prevOrders } = await prevQuery;
+        const prevRevenue = prevOrders?.reduce((sum, order) => sum + (Number(order.total) || 0), 0) || 0;
+
+        if (prevRevenue > 0) {
+          revenueChange = ((totalRevenue - prevRevenue) / prevRevenue) * 100;
+        } else if (totalRevenue > 0) {
+          revenueChange = 100;
+        }
+      }
+
+      setRevenueSummary({
+        totalRevenue,
+        totalOrders,
+        averageOrderValue,
+        revenueChange,
+      });
+    } catch (error) {
+      console.error('Error fetching revenue summary:', error);
+    }
+  };
+
+  const fetchSalesTrend = async () => {
+    try {
+      const now = new Date();
+      let days = 7;
+      
+      if (timeFilter === '1d') days = 24; // 24 hours
+      else if (timeFilter === '1w') days = 7;
+      else if (timeFilter === '1m') days = 30;
+      else if (timeFilter === '1y') days = 12; // 12 months
+      else days = 30; // all time default to 30 days
+
+      const dataPoints: number[] = [];
+      const labels: string[] = [];
+
+      for (let i = days - 1; i >= 0; i--) {
+        let startDate: Date;
+        let endDate: Date;
+        let label: string;
+
+        if (timeFilter === '1d') {
+          // Hourly for today
+          const hour = now.getHours() - i;
+          startDate = new Date(now.getFullYear(), now.getMonth(), now.getDate(), Math.max(0, hour));
+          endDate = new Date(startDate.getTime() + 60 * 60 * 1000);
+          label = `${startDate.getHours()}h`;
+        } else if (timeFilter === '1y') {
+          // Monthly for year
+          const monthDate = new Date(now.getFullYear(), now.getMonth() - i, 1);
+          startDate = monthDate;
+          endDate = new Date(monthDate.getFullYear(), monthDate.getMonth() + 1, 1);
+          label = monthDate.toLocaleDateString('en', { month: 'short' });
+        } else {
+          // Daily
+          const dayDate = new Date(now.getTime() - i * 24 * 60 * 60 * 1000);
+          startDate = new Date(dayDate.getFullYear(), dayDate.getMonth(), dayDate.getDate());
+          endDate = new Date(startDate.getTime() + 24 * 60 * 60 * 1000);
+          label = dayDate.toLocaleDateString('en', { month: 'short', day: 'numeric' });
+        }
+
+        const { data, error } = await supabase
+          .from('orders')
+          .select('total')
+          .eq('payment_status', 'completed')
+          .gte('created_at', startDate.toISOString())
+          .lt('created_at', endDate.toISOString());
+
+        if (!error) {
+          const revenue = data?.reduce((sum, order) => sum + (Number(order.total) || 0), 0) || 0;
+          dataPoints.push(revenue);
+          labels.push(label);
+        } else {
+          dataPoints.push(0);
+          labels.push(label);
+        }
+      }
+
+      setSalesTrendData(dataPoints);
+      setSalesTrendLabels(labels);
+    } catch (error) {
+      console.error('Error fetching sales trend:', error);
+    }
+  };
+
+  const fetchCategoryPerformance = async () => {
+    try {
+      const now = new Date();
+      let startDate: Date | null = null;
+
+      if (timeFilter === '1d') {
+        startDate = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      } else if (timeFilter === '1w') {
+        startDate = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+      } else if (timeFilter === '1m') {
+        startDate = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+      } else if (timeFilter === '1y') {
+        startDate = new Date(now.getTime() - 365 * 24 * 60 * 60 * 1000);
+      }
+
+      // Fetch orders in the time range
+      const ordersQuery = supabase
+        .from('orders')
+        .select('id')
+        .eq('payment_status', 'completed');
+
+      if (startDate) {
+        ordersQuery.gte('created_at', startDate.toISOString());
+      }
+
+      const { data: orders } = await ordersQuery;
+      const orderIds = orders?.map(o => o.id) || [];
+
+      if (orderIds.length === 0) {
+        setCategoryPerformance([]);
+        return;
+      }
+
+      // Fetch order items with menu item and category data
+      const { data: orderItems } = await supabase
+        .from('order_items')
+        .select(`
+          quantity,
+          price,
+          menu_items!inner(
+            categories!inner(
+              name
+            )
+          )
+        `)
+        .in('order_id', orderIds);
+
+      // Aggregate by category
+      const categoryMap = new Map<string, number>();
+
+      orderItems?.forEach((item: any) => {
+        const categories = item.menu_items?.categories;
+        const categoryName = Array.isArray(categories) ? categories[0]?.name : categories?.name;
+        
+        if (categoryName) {
+          const revenue = (Number(item.quantity) || 0) * (Number(item.price) || 0);
+          categoryMap.set(categoryName, (categoryMap.get(categoryName) || 0) + revenue);
+        }
+      });
+
+      const totalRevenue = Array.from(categoryMap.values()).reduce((sum, val) => sum + val, 0);
+
+      const categoryData: CategoryPerformance[] = Array.from(categoryMap.entries())
+        .map(([category, revenue]) => ({
+          category,
+          revenue,
+          percentage: totalRevenue > 0 ? (revenue / totalRevenue) * 100 : 0,
+        }))
+        .sort((a, b) => b.revenue - a.revenue);
+
+      setCategoryPerformance(categoryData);
+    } catch (error) {
+      console.error('Error fetching category performance:', error);
+    }
+  };
   const fetchTopSellingItems = async () => {
     try {
       if (isInitialLoad) {
@@ -106,13 +349,16 @@ export default function ReportsScreen() {
       
       // Calculate time range
       let startDate: Date | null = null;
-      if (timeFilter === 'week') {
+      if (timeFilter === '1d') {
+        startDate = new Date();
+        startDate.setHours(0, 0, 0, 0);
+      } else if (timeFilter === '1w') {
         startDate = new Date();
         startDate.setDate(startDate.getDate() - 7);
-      } else if (timeFilter === 'month') {
+      } else if (timeFilter === '1m') {
         startDate = new Date();
         startDate.setDate(startDate.getDate() - 30);
-      } else if (timeFilter === 'year') {
+      } else if (timeFilter === '1y') {
         startDate = new Date();
         startDate.setFullYear(startDate.getFullYear() - 1);
       }
@@ -257,13 +503,16 @@ export default function ReportsScreen() {
       let startDate: Date | null = null;
       const now = new Date();
       
-      if (timeFilter === 'week') {
+      if (timeFilter === '1d') {
+        startDate = new Date();
+        startDate.setHours(0, 0, 0, 0);
+      } else if (timeFilter === '1w') {
         startDate = new Date();
         startDate.setDate(startDate.getDate() - 7);
-      } else if (timeFilter === 'month') {
+      } else if (timeFilter === '1m') {
         startDate = new Date();
         startDate.setDate(startDate.getDate() - 30);
-      } else if (timeFilter === 'year') {
+      } else if (timeFilter === '1y') {
         startDate = new Date();
         startDate.setFullYear(startDate.getFullYear() - 1);
       }
@@ -354,7 +603,7 @@ export default function ReportsScreen() {
 
       // Process each menu item
       const slowItems: SlowMovingItem[] = [];
-      const threshold = timeFilter === 'week' ? 3 : timeFilter === 'month' ? 10 : timeFilter === 'year' ? 30 : 5;
+      const threshold = timeFilter === '1w' ? 3 : timeFilter === '1m' ? 10 : timeFilter === '1y' ? 30 : 5;
 
       menuItemsData.forEach((menuItem: any) => {
         const itemId = menuItem.id;
@@ -417,14 +666,6 @@ export default function ReportsScreen() {
     scrollContent: {
       paddingBottom: 16,
     },
-    headerContainer: {
-      backgroundColor: theme.accent,
-      paddingHorizontal: 20,
-      paddingTop: 16,
-      paddingBottom: 16,
-      marginBottom: 16,
-    },
-    pageTitle: { color: '#ffffff', fontSize: 26, fontWeight: '800' },
     contentPadding: { paddingHorizontal: 16 },
     header: {
       marginBottom: 16,
@@ -439,30 +680,80 @@ export default function ReportsScreen() {
       color: theme.muted,
       fontSize: 14,
     },
-    filterContainer: {
-      flexDirection: 'row',
-      gap: 8,
-      marginBottom: 16,
-    },
-    filterButton: {
-      paddingHorizontal: 16,
-      paddingVertical: 8,
+    sectionCard: {
       backgroundColor: theme.surface,
-      borderRadius: 8,
+      borderRadius: 16,
+      padding: 16,
+      marginTop: 16,
       borderWidth: 1,
       borderColor: theme.border,
     },
-    filterButtonActive: {
-      backgroundColor: theme.accent,
-      borderColor: theme.accent,
-    },
-    filterText: {
+    sectionTitle: {
       color: theme.text,
-      fontWeight: '600',
-      fontSize: 14,
+      fontSize: 18,
+      fontWeight: '700',
+      marginBottom: 16,
     },
-    filterTextActive: {
-      color: theme.white,
+    summaryGrid: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      gap: 12,
+    },
+    summaryItem: {
+      flex: 1,
+      alignItems: 'center',
+      padding: 12,
+      backgroundColor: theme.background,
+      borderRadius: 12,
+    },
+    summaryLabel: {
+      color: theme.muted,
+      fontSize: 12,
+      marginBottom: 8,
+      textAlign: 'center',
+    },
+    summaryValue: {
+      color: theme.text,
+      fontSize: 22,
+      fontWeight: '800',
+      marginBottom: 4,
+    },
+    summaryChange: {
+      fontSize: 12,
+      fontWeight: '600',
+    },
+    categoryItem: {
+      marginBottom: 16,
+    },
+    categoryHeader: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      marginBottom: 8,
+    },
+    categoryName: {
+      color: theme.text,
+      fontSize: 14,
+      fontWeight: '600',
+    },
+    categoryPercentage: {
+      color: theme.accent,
+      fontSize: 14,
+      fontWeight: '700',
+    },
+    categoryBar: {
+      height: 8,
+      backgroundColor: theme.background,
+      borderRadius: 4,
+      overflow: 'hidden',
+      marginBottom: 4,
+    },
+    categoryBarFill: {
+      height: '100%',
+      borderRadius: 4,
+    },
+    categoryRevenue: {
+      color: theme.muted,
+      fontSize: 12,
     },
     card: {
       backgroundColor: theme.surface,
@@ -621,62 +912,7 @@ export default function ReportsScreen() {
       fontWeight: '800',
       marginTop: 4,
     },
-    filterLoadingOverlay: {
-      position: 'absolute',
-      top: 0,
-      left: 0,
-      right: 0,
-      bottom: 0,
-      backgroundColor: 'rgba(0, 0, 0, 0.3)',
-      justifyContent: 'center',
-      alignItems: 'center',
-      zIndex: 999,
-    },
-    filterLoadingCard: {
-      backgroundColor: theme.surface,
-      borderRadius: 12,
-      padding: 24,
-      alignItems: 'center',
-      shadowColor: '#000',
-      shadowOffset: { width: 0, height: 4 },
-      shadowOpacity: 0.3,
-      shadowRadius: 8,
-      elevation: 8,
-    },
-    filterLoadingText: {
-      color: theme.white,
-      fontSize: 14,
-      fontWeight: '600',
-      marginTop: 12,
-    },
   });
-
-  const renderTimeFilter = () => (
-    <View style={styles.filterContainer}>
-      {(['week', 'month', 'year', 'all'] as TimeFilter[]).map((filter) => (
-        <TouchableOpacity
-          key={filter}
-          style={[
-            styles.filterButton,
-            timeFilter === filter && styles.filterButtonActive,
-          ]}
-          onPress={() => setTimeFilter(filter)}
-        >
-          <Text
-            style={[
-              styles.filterText,
-              timeFilter === filter && styles.filterTextActive,
-            ]}
-          >
-            {filter === 'week' && 'Week'}
-            {filter === 'month' && 'Month'}
-            {filter === 'year' && 'Year'}
-            {filter === 'all' && 'All Time'}
-          </Text>
-        </TouchableOpacity>
-      ))}
-    </View>
-  );
 
   const renderItem = ({ item, index }: { item: TopSellingItem; index: number }) => (
     <View style={styles.card}>
@@ -749,8 +985,10 @@ export default function ReportsScreen() {
               <Text style={styles.title}>Top Selling Items</Text>
               <Text style={styles.subtitle}>Loading analytics...</Text>
             </View>
-            {renderTimeFilter()}
           </View>
+          <AnalyticsSection>
+            <TimeFilterComponent value={timeFilter} onChange={setTimeFilter} />
+          </AnalyticsSection>
           <View style={styles.loadingContainer}>
             <ActivityIndicator size="large" color={theme.accent} />
             <Text style={styles.loadingText}>Loading data...</Text>
@@ -767,8 +1005,10 @@ export default function ReportsScreen() {
           <View style={styles.header}>
             <Text style={styles.title}>Top Selling Items</Text>
           </View>
-          {renderTimeFilter()}
         </View>
+        <AnalyticsSection>
+          <TimeFilterComponent value={timeFilter} onChange={setTimeFilter} />
+        </AnalyticsSection>
         <View style={styles.errorContainer}>
           <MaterialCommunityIcons 
             name="alert-circle-outline" 
@@ -786,54 +1026,9 @@ export default function ReportsScreen() {
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
-      <FlatList
+      <ScrollView 
+        ref={scrollRef}
         style={{ backgroundColor: theme.background }}
-        data={topItems}
-        renderItem={renderItem}
-        keyExtractor={(item) => item.menu_item_id}
-        ListHeaderComponent={
-          <View>
-            <View style={styles.headerContainer}>
-              <Text style={styles.pageTitle}>Reports</Text>
-            </View>
-            <View style={styles.contentPadding}>
-              <View style={styles.header}>
-                <Text style={styles.title}>Top Selling Items</Text>
-                <Text style={styles.subtitle}>
-                  {topItems.length} items • {timeFilter === 'week' ? 'Last 7 days' : timeFilter === 'month' ? 'Last 30 days' : timeFilter === 'year' ? 'Last year' : 'All time'}
-                </Text>
-              </View>
-              {renderTimeFilter()}
-            </View>
-          </View>
-        }
-        ListFooterComponent={
-          slowMovingItems.length > 0 ? (
-            <View style={styles.contentPadding}>
-              <View style={styles.sectionDivider} />
-              <View style={styles.header}>
-                <Text style={styles.title}>Slow-Moving Items</Text>
-                <Text style={styles.subtitle}>
-                  {slowMovingItems.length} items need attention
-                </Text>
-              </View>
-              {slowMovingItems.map(item => renderSlowMovingItem(item))}
-            </View>
-          ) : null
-        }
-        ListEmptyComponent={
-          <View style={styles.emptyContainer}>
-            <MaterialCommunityIcons 
-              name="chart-bar" 
-              size={64} 
-              color={theme.muted} 
-            />
-            <Text style={styles.emptyText}>No sales data available</Text>
-            <Text style={[styles.emptyText, { fontSize: 14, marginTop: 4 }]}>
-              Orders will appear here once placed
-            </Text>
-          </View>
-        }
         contentContainerStyle={styles.scrollContent}
         refreshControl={
           <RefreshControl
@@ -842,15 +1037,123 @@ export default function ReportsScreen() {
             tintColor={theme.accent}
           />
         }
-      />
-      {filterLoading && !refreshing && (
-        <View style={styles.filterLoadingOverlay}>
-          <View style={styles.filterLoadingCard}>
-            <ActivityIndicator size="large" color={theme.accent} />
-            <Text style={styles.filterLoadingText}>Updating...</Text>
+      >
+        <ScreenHeader 
+          title={t('headers.reports')} 
+          subtitle={t('headers.reportsSubtitle')} 
+        />
+
+        {/* Time Filter */}
+        <AnalyticsSection>
+          <TimeFilterComponent value={timeFilter} onChange={setTimeFilter} />
+        </AnalyticsSection>
+
+        <View style={styles.contentPadding}>
+          {/* Revenue Summary Section */}
+          <View style={styles.sectionCard}>
+            <Text style={styles.sectionTitle}>Revenue Summary</Text>
+            <View style={styles.summaryGrid}>
+              <View style={styles.summaryItem}>
+                <Text style={styles.summaryLabel}>Total Revenue</Text>
+                <Text style={styles.summaryValue}>₹{revenueSummary.totalRevenue.toFixed(0)}</Text>
+                {revenueSummary.revenueChange !== 0 && (
+                  <Text style={[
+                    styles.summaryChange,
+                    { color: revenueSummary.revenueChange >= 0 ? theme.positive : theme.negative }
+                  ]}>
+                    {revenueSummary.revenueChange >= 0 ? '+' : ''}{revenueSummary.revenueChange.toFixed(1)}%
+                  </Text>
+                )}
+              </View>
+              <View style={styles.summaryItem}>
+                <Text style={styles.summaryLabel}>Total Orders</Text>
+                <Text style={styles.summaryValue}>{revenueSummary.totalOrders}</Text>
+              </View>
+              <View style={styles.summaryItem}>
+                <Text style={styles.summaryLabel}>Avg Order Value</Text>
+                <Text style={styles.summaryValue}>₹{revenueSummary.averageOrderValue.toFixed(0)}</Text>
+              </View>
+            </View>
           </View>
+
+          {/* Sales Trend Chart */}
+          {salesTrendData.length > 0 && (
+            <View style={styles.sectionCard}>
+              <Text style={styles.sectionTitle}>Sales Trend</Text>
+              <SalesLine data={salesTrendData} labels={salesTrendLabels} />
+            </View>
+          )}
+
+          {/* Top Selling Items */}
+          {topItems.length > 0 && (
+            <View style={styles.sectionCard}>
+              <View style={styles.header}>
+                <Text style={styles.sectionTitle}>Top Selling Items</Text>
+                <Text style={styles.subtitle}>
+                  {topItems.length} items
+                </Text>
+              </View>
+              {topItems.map((item, index) => (
+                <View key={item.menu_item_id}>
+                  {renderItem({ item, index })}
+                </View>
+              ))}
+            </View>
+          )}
+
+          {/* Category Performance */}
+          {categoryPerformance.length > 0 && (
+            <View style={styles.sectionCard}>
+              <Text style={styles.sectionTitle}>Category Performance</Text>
+              {categoryPerformance.map((cat, index) => (
+                <View key={index} style={styles.categoryItem}>
+                  <View style={styles.categoryHeader}>
+                    <Text style={styles.categoryName}>{cat.category}</Text>
+                    <Text style={styles.categoryPercentage}>{cat.percentage.toFixed(0)}%</Text>
+                  </View>
+                  <View style={styles.categoryBar}>
+                    <View 
+                      style={[
+                        styles.categoryBarFill, 
+                        { width: `${cat.percentage}%`, backgroundColor: theme.accent }
+                      ]} 
+                    />
+                  </View>
+                  <Text style={styles.categoryRevenue}>₹{cat.revenue.toFixed(0)}</Text>
+                </View>
+              ))}
+            </View>
+          )}
+
+          {/* Slow Moving Items */}
+          {slowMovingItems.length > 0 && (
+            <View style={styles.sectionCard}>
+              <View style={styles.header}>
+                <Text style={styles.sectionTitle}>Slow-Moving Items</Text>
+                <Text style={styles.subtitle}>
+                  {slowMovingItems.length} items need attention
+                </Text>
+              </View>
+              {slowMovingItems.map(item => renderSlowMovingItem(item))}
+            </View>
+          )}
+
+          {/* Empty State */}
+          {topItems.length === 0 && !loading && (
+            <View style={styles.emptyContainer}>
+              <MaterialCommunityIcons 
+                name="chart-bar" 
+                size={64} 
+                color={theme.muted} 
+              />
+              <Text style={styles.emptyText}>No sales data available</Text>
+              <Text style={[styles.emptyText, { fontSize: 14, marginTop: 4 }]}>
+                Orders will appear here once placed
+              </Text>
+            </View>
+          )}
         </View>
-      )}
+      </ScrollView>
     </SafeAreaView>
   );
 }

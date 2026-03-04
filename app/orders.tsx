@@ -57,7 +57,9 @@ export default function OrdersScreen() {
       backgroundColor: '#ff6b35',
       paddingHorizontal: 20,
       paddingTop: 16,
-      paddingBottom: 16,
+      paddingBottom: 24,
+      borderBottomLeftRadius: 20,
+      borderBottomRightRadius: 20,
     },
     pageTitle: {
       color: '#ffffff',

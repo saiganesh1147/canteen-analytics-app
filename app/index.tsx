@@ -5,12 +5,17 @@ import { StatCard } from '../components/StatCard';
 import { SalesLine, WeeklyBars } from '../components/Charts';
 import { useTheme } from '../components/ThemeContext';
 import { supabase } from '../supabase/client';
-import { Segmented } from '../components/Segmented';
+import { TimeFilter } from '../components/TimeFilter';
+import { AnalyticsSection } from '../components/AnalyticsSection';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { Animated } from 'react-native';
+import { useTranslation } from 'react-i18next';
+import { useFocusEffect } from '@react-navigation/native';
 
 export default function Dashboard() {
   const { theme } = useTheme();
+  const { t } = useTranslation();
+  const scrollViewRef = useRef<ScrollView>(null);
   const [weeklyOrders, setWeeklyOrders] = useState<number[] | null>(null);
   const [weeklyLabels, setWeeklyLabels] = useState<string[] | null>(null);
   const [last5Orders, setLast5Orders] = useState<number[] | null>(null);
@@ -33,6 +38,12 @@ export default function Dashboard() {
   const [animatedRevenue, setAnimatedRevenue] = useState<number>(0);
   const [animatedOrders, setAnimatedOrders] = useState<number>(0);
   const [animatedCustomers, setAnimatedCustomers] = useState<number>(0);
+
+  useFocusEffect(
+    React.useCallback(() => {
+      scrollViewRef.current?.scrollTo({ y: 0, animated: false });
+    }, [])
+  );
 
   useEffect(() => {
     const fetchMetrics = async () => {
@@ -383,13 +394,26 @@ export default function Dashboard() {
   const styles = StyleSheet.create({
     container: { backgroundColor: theme.background, paddingBottom: 32 },
     headerContainer: {
-      backgroundColor: theme.accent,
+      backgroundColor: '#ff6b35',
       paddingHorizontal: 20,
       paddingTop: 16,
-      paddingBottom: 16,
+      paddingBottom: 24,
       marginBottom: 16,
+      borderBottomLeftRadius: 20,
+      borderBottomRightRadius: 20,
+      overflow: 'hidden',
     },
-    pageTitle: { color: '#ffffff', fontSize: 26, fontWeight: '800' },
+    pageTitle: {
+      color: '#ffffff',
+      fontSize: 24,
+      fontWeight: '700',
+      marginBottom: 4,
+    },
+    pageSubtitle: {
+      color: '#ffffff',
+      fontSize: 14,
+      opacity: 0.9,
+    },
     contentPadding: { paddingHorizontal: 16 },
     actionRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
     actionBtn: { paddingHorizontal: 12, paddingVertical: 8, backgroundColor: theme.surface, borderRadius: 12 },
@@ -406,30 +430,25 @@ export default function Dashboard() {
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: theme.accent }} edges={['top']}>
-      <ScrollView style={{ backgroundColor: theme.background }} contentContainerStyle={styles.container}>
+      <ScrollView ref={scrollViewRef} style={{ backgroundColor: theme.background }} contentContainerStyle={styles.container}>
         <View style={styles.headerContainer}>
-          <Text style={styles.pageTitle}>Dashboard</Text>
+          <Text style={styles.pageTitle}>{t('headers.dashboard')}</Text>
+          <Text style={styles.pageSubtitle}>{t('headers.dashboardSubtitle')}</Text>
         </View>
         <View style={styles.contentPadding}>
           <View style={styles.actionRow}>
-            <TouchableOpacity style={styles.actionBtn} onPress={() => setShowPicker(true)}><Text style={styles.actionText}>Filter</Text></TouchableOpacity>
-            <TouchableOpacity style={[styles.actionBtn, styles.primaryBtn]} onPress={() => Alert.alert('Export', 'Exporting...')}><Text style={[styles.actionText, styles.primaryText]}>Export</Text></TouchableOpacity>
+            <TouchableOpacity style={styles.actionBtn} onPress={() => setShowPicker(true)}><Text style={styles.actionText}>{t('buttons.filter')}</Text></TouchableOpacity>
+            <TouchableOpacity style={[styles.actionBtn, styles.primaryBtn]} onPress={() => Alert.alert(t('alerts.exportTitle'), t('alerts.exportMessage'))}><Text style={[styles.actionText, styles.primaryText]}>{t('buttons.export')}</Text></TouchableOpacity>
           </View>
+        </View>
 
+        <AnalyticsSection>
+          <TimeFilter value={range} onChange={setRange} />
+        </AnalyticsSection>
+
+        <View style={styles.contentPadding}>
         <View style={styles.card}>
-          <Text style={styles.cardTitle}>Total Revenue</Text>
-          <Segmented
-            options={[
-              { key: '1d', label: 'Today' },
-              { key: '1w', label: 'Week' },
-              { key: '1m', label: 'Month' },
-              { key: '1y', label: 'Year' },
-              { key: 'all', label: 'All' },
-            ] as const}
-            value={range}
-            onChange={(val) => setRange(val)}
-            style={{ marginTop: 8, marginBottom: 8 }}
-          />
+          <Text style={styles.cardTitle}>{t('dashboard.totalRevenue')}</Text>
           <Text style={styles.kpi}>{formatINR(animatedRevenue)}</Text>
           <Text style={momGrowthPct >= 0 ? styles.trendPositive : styles.trendNegative}>
             {(momGrowthPct >= 0 ? '+' : '') + momGrowthPct.toFixed(1)}% from last {rangeLabel(range)}
@@ -446,7 +465,7 @@ export default function Dashboard() {
         <View style={styles.grid}>
           <View style={{ flex: 1 }}>
             <StatCard
-              label="Total Orders"
+              label={t('dashboard.totalOrders')}
               value={animatedOrders.toLocaleString()}
               trend={`${ordersGrowthPct >= 0 ? '+' : ''}${ordersGrowthPct.toFixed(1)}%`}
               positive={(ordersGrowthPct ?? 0) >= 0}
@@ -454,7 +473,7 @@ export default function Dashboard() {
           </View>
           <View style={{ flex: 1 }}>
             <StatCard
-              label="Customers"
+              label={t('dashboard.customers')}
               value={animatedCustomers.toLocaleString()}
               trend={`${customersGrowthPct >= 0 ? '+' : ''}${customersGrowthPct.toFixed(1)}%`}
               positive={(customersGrowthPct ?? 0) >= 0}
@@ -463,12 +482,12 @@ export default function Dashboard() {
         </View>
 
         <View style={styles.card}>
-          <Text style={styles.cardTitle}>Orders</Text>
+          <Text style={styles.cardTitle}>{t('dashboard.orders')}</Text>
           {last5Orders && last5Orders.length > 0 ? (
             <WeeklyBars data={last5Orders} labels={last5Labels ?? ['','','','','']} />
           ) : (
             <View style={{ padding: 20, alignItems: 'center' }}>
-              <Text style={{ color: theme.muted, fontSize: 14 }}>No data available</Text>
+              <Text style={{ color: theme.muted, fontSize: 14 }}>{t('common.noData')}</Text>
             </View>
           )}
         </View>

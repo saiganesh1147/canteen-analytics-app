@@ -6,10 +6,14 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { supabase } from '../supabase/client';
 import { Stack } from 'expo-router';
 import SignIn from './auth/index';
-import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useTranslation } from 'react-i18next';
+import '../i18n';
 
 function AppContent() {
   const { theme } = useTheme();
+  const { t } = useTranslation();
+  const insets = useSafeAreaInsets();
   const [session, setSession] = useState<any>(null);
   const [initializing, setInitializing] = useState(true);
 
@@ -67,6 +71,8 @@ function AppContent() {
           backgroundColor: theme.surface, 
           borderTopColor: theme.border,
           borderTopWidth: 1,
+          paddingBottom: insets.bottom,
+          height: 60 + insets.bottom,
         },
         tabBarActiveTintColor: theme.accent,
         tabBarInactiveTintColor: theme.muted,
@@ -83,7 +89,7 @@ function AppContent() {
       <Tabs.Screen
         name="index"
         options={{
-          title: 'Dashboard',
+          title: t('navigation.dashboard'),
           tabBarIcon: ({ color, focused }) => (
             <MaterialCommunityIcons 
               name={focused ? 'view-dashboard' : 'view-dashboard-outline'} 
@@ -97,7 +103,7 @@ function AppContent() {
       <Tabs.Screen
         name="items"
         options={{
-          title: 'Items',
+          title: t('navigation.items'),
           tabBarIcon: ({ color, focused }) => (
             <MaterialCommunityIcons 
               name="food" 
@@ -111,7 +117,7 @@ function AppContent() {
       <Tabs.Screen
         name="reports"
         options={{
-          title: 'Reports',
+          title: t('navigation.reports'),
           tabBarIcon: ({ color, focused }) => (
             <MaterialCommunityIcons 
               name="file-chart" 
@@ -125,7 +131,7 @@ function AppContent() {
       <Tabs.Screen
         name="stock"
         options={{
-          title: 'Stock',
+          title: t('navigation.stock'),
           tabBarIcon: ({ color, focused }) => (
             <MaterialCommunityIcons 
               name="package-variant" 
@@ -139,7 +145,7 @@ function AppContent() {
       <Tabs.Screen
         name="profile"
         options={{
-          title: 'Profile',
+          title: t('navigation.profile'),
           tabBarIcon: ({ color, focused }) => (
             <MaterialCommunityIcons 
               name="account-circle" 

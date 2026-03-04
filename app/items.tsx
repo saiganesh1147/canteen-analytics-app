@@ -1,297 +1,578 @@
-import React, { useEffect, useState } from 'react';
-import { StyleSheet, Text, View, FlatList, ActivityIndicator, TouchableOpacity } from 'react-native';
+import React, { useEffect, useState, useRef, useMemo } from 'react';
+import { StyleSheet, Text, View, FlatList, ActivityIndicator, TouchableOpacity, TextInput, Image, Switch, Animated, StatusBar } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { SalesLine } from '../components/Charts';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useTheme } from '../components/ThemeContext';
 import { supabase } from '../supabase/client';
+import { useTranslation } from 'react-i18next';
+import { useFocusEffect } from '@react-navigation/native';
+import { AnimatedToggle } from '../components/AnimatedToggle';
 
-interface OrderItem {
-  id?: string;
+interface MenuItem {
+  id: string;
   name: string;
-  quantity: number;
+  description: string | null;
   price: number;
-  category?: string;
-}
-
-interface TopItem {
-  menu_item_id: string;
-  name: string;
-  total_quantity: number;
-  total_revenue: number;
-  category: string;
+  image_url: string | null;
+  is_available: boolean;
+  category: {
+    id: string;
+    name: string;
+  } | null;
+  inventory: {
+    current_stock: number;
+    reorder_point: number;
+  }[] | null;
+  salesData?: {
+    totalQuantity: number;
+    totalRevenue: number;
+  };
 }
 
 export default function ItemsScreen() {
   const { theme } = useTheme();
-  const [topItems, setTopItems] = useState<TopItem[]>([]);
+  const { t } = useTranslation();
+  const flatListRef = useRef<FlatList>(null);
+  const [menuItems, setMenuItems] = useState<MenuItem[]>([]);
   const [loading, setLoading] = useState(true);
-  const [chartData, setChartData] = useState<number[]>([100,150,120,160,180,200,220]);
-  const [timeRange, setTimeRange] = useState<'1w' | '1m' | '1y' | 'all'>('1w');
+  const [searchQuery, setSearchQuery] = useState('');
 
+  useFocusEffect(
+    React.useCallback(() => {
+      flatListRef.current?.scrollToOffset({ offset: 0, animated: false });
+    }, [])
+  );
+
+  // Helper function to get full image URL from Supabase Storage
+  const getImageUrl = (filename: string | null | undefined): string | null => {
+    if (!filename) return null;
+    const { data } = supabase.storage.from('menu-items').getPublicUrl(filename);
+    return data.publicUrl;
+  };
+
+  // Fetch menu items with inventory and sales data
   useEffect(() => {
-    const fetchTopItems = async () => {
+    const fetchMenuItems = async () => {
       try {
         setLoading(true);
-        
-        // Calculate date range based on timeRange
-        const now = new Date();
-        let startDate: Date;
-        
-        switch (timeRange) {
-          case '1w':
-            startDate = new Date(now);
-            startDate.setDate(now.getDate() - 7);
-            break;
-          case '1m':
-            startDate = new Date(now);
-            startDate.setMonth(now.getMonth() - 1);
-            break;
-          case '1y':
-            startDate = new Date(now);
-            startDate.setFullYear(now.getFullYear() - 1);
-            break;
-          case 'all':
-            startDate = new Date('2020-01-01'); // Very early date to get all data
-            break;
-          default:
-            startDate = new Date(now);
-            startDate.setDate(now.getDate() - 7);
-        }
-        
-        
-        // Fetch order items with menu item details using proper joins
-        const { data: orderItems, error } = await supabase
-          .from('order_items')
+
+        // Fetch all menu items with category and inventory (no filtering)
+        const { data: items, error: itemsError } = await supabase
+          .from('menu_items')
           .select(`
             id,
-            quantity,
+            name,
+            description,
             price,
-            order_id,
-            orders!inner(
+            image_url,
+            is_available,
+            categories (
               id,
-              total_amount,
-              payment_status,
-              created_at
+              name
             ),
-            menu_items!inner(
-              id,
-              name,
-              description,
-              categories!inner(
-                id,
-                name
-              )
+            inventory (
+              current_stock,
+              reorder_point
             )
           `)
-          .eq('orders.payment_status', 'completed')
-          .gte('orders.created_at', startDate.toISOString())
-          .lte('orders.created_at', now.toISOString())
-          .order('created_at', { ascending: false });
+          .order('name', { ascending: true });
 
-
-
-
-        // Create maps to track items and categories
-        const itemsMap = new Map<string, TopItem>();
-        const categoryMap = new Map<string, { name: string; total_quantity: number; total_revenue: number }>();
-
-        // Process each order item
-        orderItems.forEach((orderItem: any) => {
-          const itemName = orderItem.menu_items?.name || 'Unknown Item';
-          const category = orderItem.menu_items?.categories?.name || 'General';
-          const quantity = orderItem.quantity || 0;
-          const price = Number(orderItem.price) || 0;
-          const revenue = quantity * price;
-
-          if (itemsMap.has(itemName)) {
-            const existing = itemsMap.get(itemName)!;
-            existing.total_quantity += quantity;
-            existing.total_revenue += revenue;
-          } else {
-            itemsMap.set(itemName, {
-              id: orderItem.menu_items?.id || orderItem.id,
-              name: itemName,
-              total_quantity: quantity,
-              total_revenue: revenue,
-              category: category,
-              price: price
-            });
-          }
-          
-        });
-
-        // Convert map to array and sort by revenue
-        const topItemsData = Array.from(itemsMap.values())
-          .sort((a, b) => b.total_revenue - a.total_revenue)
-          .slice(0, 10);
-        setTopItems(topItemsData);
-
-        // Generate chart data from top items - ensure valid numbers
-        const chartData = topItemsData.slice(0, 7).map(item => {
-          const quantity = item.total_quantity || 0;
-          return isNaN(quantity) || !isFinite(quantity) ? 0 : quantity;
-        });
-        
-        // Ensure we have at least 7 data points for the chart
-        while (chartData.length < 7) {
-          chartData.push(0);
+        if (itemsError) {
+          console.error('Error fetching menu items:', itemsError);
+          setMenuItems([]);
+          return;
         }
-        
-        setChartData(chartData);
 
+        // Fetch sales data for all items (all-time)
+        const { data: salesData, error: salesError } = await supabase
+          .from('order_items')
+          .select(`
+            menu_item_id,
+            quantity,
+            price,
+            orders!inner(
+              payment_status
+            )
+          `)
+          .eq('orders.payment_status', 'completed');
+
+        // Calculate sales performance for each item
+        const salesMap = new Map<string, { totalQuantity: number; totalRevenue: number }>();
+        
+        if (salesData && !salesError) {
+          salesData.forEach((item: any) => {
+            const itemId = item.menu_item_id;
+            const quantity = item.quantity || 0;
+            const revenue = quantity * (Number(item.price) || 0);
+
+            if (salesMap.has(itemId)) {
+              const existing = salesMap.get(itemId)!;
+              existing.totalQuantity += quantity;
+              existing.totalRevenue += revenue;
+            } else {
+              salesMap.set(itemId, {
+                totalQuantity: quantity,
+                totalRevenue: revenue,
+              });
+            }
+          });
+        }
+
+        // Attach sales data to menu items
+        const itemsWithSales = (items || []).map(item => ({
+          ...item,
+          salesData: salesMap.get(item.id) || { totalQuantity: 0, totalRevenue: 0 },
+        }));
+
+        setMenuItems(itemsWithSales);
       } catch (error) {
-        console.error('Error fetching top items:', error);
-        setTopItems([]);
+        console.error('Error fetching menu items:', error);
+        setMenuItems([]);
       } finally {
         setLoading(false);
       }
     };
 
-    fetchTopItems();
-  }, [timeRange]);
+    fetchMenuItems();
+
+    // Set up real-time subscription for menu_items table
+    const subscription = supabase
+      .channel('menu_items_changes')
+      .on(
+        'postgres_changes',
+        {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'menu_items'
+        },
+        (payload) => {
+          console.log('New item inserted:', payload);
+          // Refetch all items when a new item is inserted
+          fetchMenuItems();
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: 'UPDATE',
+          schema: 'public',
+          table: 'menu_items'
+        },
+        (payload) => {
+          console.log('Item updated:', payload);
+          // Refetch all items when an item is updated
+          fetchMenuItems();
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: 'DELETE',
+          schema: 'public',
+          table: 'menu_items'
+        },
+        (payload) => {
+          console.log('Item deleted:', payload);
+          // Refetch all items when an item is deleted
+          fetchMenuItems();
+        }
+      )
+      .subscribe();
+
+    // Cleanup subscription on unmount
+    return () => {
+      subscription.unsubscribe();
+    };
+  }, []);
+
+  // Filter items by search query only
+  const filteredItems = useMemo(() => {
+    let filtered = menuItems;
+
+    // Filter by search query
+    if (searchQuery.trim()) {
+      const query = searchQuery.toLowerCase();
+      filtered = filtered.filter(item =>
+        item.name.toLowerCase().includes(query) ||
+        item.description?.toLowerCase().includes(query) ||
+        item.category?.name.toLowerCase().includes(query)
+      );
+    }
+
+    return filtered;
+  }, [menuItems, searchQuery]);
+
+  // Calculate performance badge
+  const getPerformanceBadge = (item: MenuItem): { icon: string; color: string; label: string } => {
+    const salesQuantity = item.salesData?.totalQuantity || 0;
+    
+    if (salesQuantity === 0) {
+      return { icon: '💤', color: theme.muted, label: 'No Sales' };
+    } else if (salesQuantity >= 50) {
+      return { icon: '🔥', color: '#ef4444', label: 'Best Seller' };
+    } else if (salesQuantity >= 20) {
+      return { icon: '🟢', color: theme.positive, label: 'Performing Well' };
+    } else {
+      return { icon: '⚠️', color: '#f59e0b', label: 'Low Sales' };
+    }
+  };
+
+  // Get stock status
+  const getStockStatus = (item: MenuItem): { status: string; color: string } => {
+    const stock = Array.isArray(item.inventory) && item.inventory.length > 0 
+      ? item.inventory[0].current_stock 
+      : 0;
+    const reorderPoint = Array.isArray(item.inventory) && item.inventory.length > 0 
+      ? item.inventory[0].reorder_point 
+      : 10;
+
+    if (stock === 0) {
+      return { status: t('stock.outOfStock'), color: theme.negative };
+    } else if (stock <= reorderPoint) {
+      return { status: t('stock.lowStock'), color: '#f59e0b' };
+    } else {
+      return { status: t('stock.inStock'), color: theme.positive };
+    }
+  };
+
+  // Toggle item availability
+  const toggleItemAvailability = async (itemId: string, currentStatus: boolean) => {
+    try {
+      const { error } = await supabase
+        .from('menu_items')
+        .update({ is_available: !currentStatus })
+        .eq('id', itemId);
+
+      if (error) {
+        console.error('Error updating item availability:', error);
+        return;
+      }
+
+      // Update local state
+      setMenuItems(prev =>
+        prev.map(item =>
+          item.id === itemId ? { ...item, is_available: !currentStatus } : item
+        )
+      );
+    } catch (error) {
+      console.error('Error toggling availability:', error);
+    }
+  };
 
   const styles = StyleSheet.create({
-    container: { paddingBottom: 16 },
+    container: { flex: 1, backgroundColor: theme.background },
     headerContainer: {
-      backgroundColor: theme.accent,
+      backgroundColor: '#ff6b35',
       paddingHorizontal: 20,
       paddingTop: 16,
-      paddingBottom: 16,
+      paddingBottom: 24,
       marginBottom: 16,
+      borderBottomLeftRadius: 20,
+      borderBottomRightRadius: 20,
+      overflow: 'hidden',
     },
-    pageTitle: { color: '#ffffff', fontSize: 26, fontWeight: '800' },
-    contentPadding: { paddingHorizontal: 16 },
-    title: { color: theme.white, fontSize: 20, fontWeight: '700', marginBottom: 12 },
-    subTitle: { color: theme.text, fontWeight: '700', marginBottom: 8 },
-    card: { backgroundColor: theme.surface, borderRadius: 16, padding: 12, marginBottom: 14, borderWidth: 1, borderColor: theme.border },
-    row: { flexDirection: 'row', alignItems: 'center', paddingVertical: 10, borderTopWidth: 1, borderTopColor: theme.border, paddingHorizontal: 12, backgroundColor: theme.surface },
-    firstRow: { borderTopLeftRadius: 16, borderTopRightRadius: 16 },
-    name: { color: theme.text, flex: 1 },
-    meta: { color: theme.muted, width: 100 },
-    value: { color: theme.white, fontWeight: '700', width: 80, textAlign: 'right' },
-    segmentedContainer: {
-      flexDirection: 'row',
-      backgroundColor: theme.background,
+    pageTitle: {
+      color: '#ffffff',
+      fontSize: 24,
+      fontWeight: '700',
+      marginBottom: 4,
+    },
+    pageSubtitle: {
+      color: '#ffffff',
+      fontSize: 14,
+      opacity: 0.9,
+    },
+    contentPadding: { paddingHorizontal: 16, paddingTop: 16 },
+    searchContainer: {
+      paddingHorizontal: 16,
+      paddingTop: 16,
+      paddingBottom: 8,
+    },
+    searchInput: {
+      backgroundColor: theme.surface,
       borderRadius: 12,
-      padding: 6,
-      marginBottom: 16,
+      paddingHorizontal: 16,
+      paddingVertical: 12,
+      color: theme.white,
+      fontSize: 16,
       borderWidth: 1,
       borderColor: theme.border,
     },
-    segment: {
-      flex: 1,
-      paddingVertical: 8,
+    itemCard: {
+      backgroundColor: theme.surface,
+      marginHorizontal: 16,
+      marginBottom: 12,
+      borderRadius: 12,
+      padding: 12,
+      flexDirection: 'row',
+      borderWidth: 1,
+      borderColor: theme.border,
+      shadowColor: '#000',
+      shadowOffset: { width: 0, height: 1 },
+      shadowOpacity: 0.2,
+      shadowRadius: 1.41,
+      elevation: 2,
+    },
+    itemImage: {
+      width: 70,
+      height: 70,
       borderRadius: 8,
-      alignItems: 'center',
+      backgroundColor: theme.background,
+      marginRight: 12,
     },
-    segmentActive: {
-      backgroundColor: theme.accent,
-    },
-    segmentText: {
-      color: theme.text,
-      fontWeight: '600',
-      fontSize: 14,
-    },
-    segmentTextActive: {
-      color: theme.white,
-    },
-    segmentDisabled: {
-      opacity: 0.5,
-    },
-    segmentTextDisabled: {
-      opacity: 0.5,
-    },
-    loadingContainer: {
+    itemImagePlaceholder: {
+      width: 70,
+      height: 70,
+      borderRadius: 8,
+      backgroundColor: theme.background,
+      marginRight: 12,
       alignItems: 'center',
       justifyContent: 'center',
-      paddingVertical: 40,
     },
-    loadingText: {
-      color: theme.text,
-      marginTop: 12,
+    itemContent: {
+      flex: 1,
+    },
+    itemHeader: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'flex-start',
+      marginBottom: 4,
+    },
+    itemName: {
+      color: theme.white,
       fontSize: 16,
+      fontWeight: '700',
+      flex: 1,
+      marginRight: 8,
+    },
+    performanceBadge: {
+      fontSize: 18,
+    },
+    itemCategory: {
+      color: theme.muted,
+      fontSize: 13,
+      marginBottom: 6,
+    },
+    itemDetails: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: 8,
+      marginBottom: 8,
+    },
+    detailBadge: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      backgroundColor: theme.background,
+      paddingHorizontal: 8,
+      paddingVertical: 4,
+      borderRadius: 6,
+    },
+    detailText: {
+      color: theme.text,
+      fontSize: 12,
+      fontWeight: '600',
+      marginLeft: 4,
+    },
+    statusBadge: {
+      paddingHorizontal: 8,
+      paddingVertical: 3,
+      borderRadius: 6,
+    },
+    statusText: {
+      fontSize: 11,
+      fontWeight: '700',
+    },
+    itemActions: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      marginTop: 8,
+      paddingTop: 8,
+      borderTopWidth: 1,
+      borderTopColor: theme.border,
+    },
+    editButton: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      backgroundColor: theme.accent + '20',
+      paddingHorizontal: 12,
+      paddingVertical: 6,
+      borderRadius: 8,
+    },
+    editButtonText: {
+      color: theme.accent,
+      fontSize: 13,
+      fontWeight: '600',
+      marginLeft: 4,
+    },
+    toggleContainer: {
+      flexDirection: 'row',
+      alignItems: 'center',
+    },
+    toggleLabel: {
+      color: theme.text,
+      fontSize: 13,
+      marginRight: 8,
+    },
+    loadingContainer: {
+      flex: 1,
+      justifyContent: 'center',
+      alignItems: 'center',
+    },
+    emptyContainer: {
+      flex: 1,
+      justifyContent: 'center',
+      alignItems: 'center',
+      paddingVertical: 60,
+    },
+    emptyText: {
+      color: theme.muted,
+      fontSize: 16,
+      marginTop: 12,
+      textAlign: 'center',
     },
   });
 
   if (loading) {
     return (
-      <SafeAreaView style={{ flex: 1, backgroundColor: theme.accent }} edges={['top']}>
-        <View style={{ flex: 1, backgroundColor: theme.background, justifyContent: 'center', alignItems: 'center' }}>
+      <SafeAreaView style={styles.container} edges={['top']}>
+        <View style={styles.loadingContainer}>
           <ActivityIndicator size="large" color={theme.accent} />
-          <Text style={{ color: theme.white, marginTop: 16 }}>Loading top items...</Text>
+          <Text style={{ color: theme.white, marginTop: 16 }}>{t('common.loading')}</Text>
         </View>
       </SafeAreaView>
     );
   }
 
-  return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: theme.accent }} edges={['top']}>
-    <FlatList
-      style={{ backgroundColor: theme.background }}
-      contentContainerStyle={styles.container}
-      data={topItems}
-      keyExtractor={(item, index) => item.menu_item_id || index.toString()}
-      ListHeaderComponent={
-        <>
-          <View style={styles.headerContainer}>
-            <Text style={styles.pageTitle}>Items</Text>
+  const renderMenuItem = ({ item }: { item: MenuItem }) => {
+    const imageUrl = getImageUrl(item.image_url);
+    const stockStatus = getStockStatus(item);
+    const performance = getPerformanceBadge(item);
+    const stockCount = Array.isArray(item.inventory) && item.inventory.length > 0 
+      ? item.inventory[0].current_stock 
+      : 0;
+
+    return (
+      <View style={styles.itemCard}>
+        {imageUrl ? (
+          <Image 
+            source={{ uri: imageUrl }} 
+            style={styles.itemImage}
+            resizeMode="cover"
+          />
+        ) : (
+          <View style={styles.itemImagePlaceholder}>
+            <MaterialCommunityIcons 
+              name="food" 
+              size={32} 
+              color={theme.muted} 
+            />
           </View>
-          <View style={styles.contentPadding}>
-          <Text style={styles.title}>Top Selling Items</Text>
-          
-          {/* Time Range Filter */}
-          <View style={styles.segmentedContainer}>
-            {(['1w', '1m', '1y', 'all'] as const).map((range) => (
-              <TouchableOpacity
-                key={range}
-                style={[
-                  styles.segment,
-                  timeRange === range && styles.segmentActive,
-                  loading && styles.segmentDisabled
-                ]}
-                onPress={() => !loading && setTimeRange(range)}
-                disabled={loading}
-              >
-                <Text style={[
-                  styles.segmentText,
-                  timeRange === range && styles.segmentTextActive,
-                  loading && styles.segmentTextDisabled
-                ]}>
-                  {range === '1w' ? 'Week' : 
-                   range === '1m' ? 'Month' : 
-                   range === '1y' ? 'Year' : 'All'}
-                </Text>
-              </TouchableOpacity>
-            ))}
+        )}
+
+        <View style={styles.itemContent}>
+          <View style={styles.itemHeader}>
+            <Text style={styles.itemName} numberOfLines={1}>
+              {item.name}
+            </Text>
+            <Text style={styles.performanceBadge}>{performance.icon}</Text>
           </View>
-          
-          {loading ? (
-            <View style={styles.loadingContainer}>
-              <ActivityIndicator size="large" color="#007AFF" />
-              <Text style={styles.loadingText}>Loading items...</Text>
-            </View>
-          ) : (
-            <>
-              <View style={styles.card}>
-                <SalesLine data={chartData} />
-              </View>
-              <View style={[styles.card, { marginBottom: 0 }]}> 
-                <Text style={styles.subTitle}>Items</Text>
-              </View>
-            </>
+
+          {item.category?.name && (
+            <Text style={styles.itemCategory}>{item.category.name}</Text>
           )}
+
+          <View style={styles.itemDetails}>
+            <View style={styles.detailBadge}>
+              <MaterialCommunityIcons name="currency-inr" size={14} color={theme.accent} />
+              <Text style={styles.detailText}>{item.price}</Text>
+            </View>
+            
+            <View style={styles.detailBadge}>
+              <MaterialCommunityIcons name="package-variant" size={14} color={theme.muted} />
+              <Text style={styles.detailText}>{stockCount} units</Text>
+            </View>
+
+            <View style={[styles.statusBadge, { backgroundColor: stockStatus.color + '20' }]}>
+              <Text style={[styles.statusText, { color: stockStatus.color }]}>
+                {stockStatus.status}
+              </Text>
+            </View>
           </View>
-        </>
-      }
-      renderItem={({ item, index }) => (
-        <View style={[styles.row, index === 0 ? styles.firstRow : null]}>
-          <Text style={styles.name}>{item.name}</Text>
-          <Text style={styles.meta}>{item.total_quantity} sold</Text>
-          <Text style={styles.value}>₹{item.total_revenue}</Text>
+
+          <View style={styles.itemActions}>
+            <TouchableOpacity 
+              style={styles.editButton}
+              activeOpacity={0.7}
+              onPress={() => {
+                // TODO: Navigate to edit screen
+                console.log('Edit item:', item.id);
+              }}
+            >
+              <MaterialCommunityIcons name="pencil" size={16} color={theme.accent} />
+              <Text style={styles.editButtonText}>Edit</Text>
+            </TouchableOpacity>
+
+            <View style={styles.toggleContainer}>
+              <Text style={styles.toggleLabel}>
+                {item.is_available ? 'Enabled' : 'Disabled'}
+              </Text>
+              <AnimatedToggle
+                value={item.is_available}
+                onToggle={() => toggleItemAvailability(item.id, item.is_available)}
+              />
+            </View>
+          </View>
         </View>
-      )}
-      ListFooterComponent={<View style={{ height: 16 }} />}
-    />
+      </View>
+    );
+  };
+
+  return (
+    <SafeAreaView style={[styles.container, { backgroundColor: '#ff6b35' }]} edges={['top']}>
+      <StatusBar backgroundColor="#ff6b35" barStyle="light-content" />
+      <FlatList
+        ref={flatListRef}
+        style={{ backgroundColor: theme.background }}
+        data={filteredItems}
+        keyExtractor={(item) => item.id}
+        ListHeaderComponent={
+          <>
+            <View style={styles.headerContainer}>
+              <Text style={styles.pageTitle}>Items</Text>
+              <Text style={styles.pageSubtitle}>Manage items, stock, and availability</Text>
+            </View>
+
+            {/* Search Bar */}
+            <View style={styles.searchContainer}>
+              <TextInput
+                style={styles.searchInput}
+                placeholder="Search items..."
+                placeholderTextColor={theme.muted}
+                value={searchQuery}
+                onChangeText={setSearchQuery}
+                autoCapitalize="none"
+                autoCorrect={false}
+              />
+            </View>
+          </>
+        }
+        renderItem={renderMenuItem}
+        ListEmptyComponent={
+          <View style={styles.emptyContainer}>
+            <MaterialCommunityIcons 
+              name="food-off" 
+              size={64} 
+              color={theme.muted} 
+            />
+            <Text style={styles.emptyText}>No items found</Text>
+            <Text style={[styles.emptyText, { fontSize: 14, marginTop: 4 }]}>
+              {searchQuery ? 'Try adjusting your search' : 'Add items to get started'}
+            </Text>
+          </View>
+        }
+        contentContainerStyle={{ paddingBottom: 16 }}
+      />
     </SafeAreaView>
   );
 }

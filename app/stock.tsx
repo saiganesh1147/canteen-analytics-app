@@ -1,9 +1,12 @@
-import React, { useEffect, useState } from 'react';
-import { StyleSheet, Text, View, ScrollView, ActivityIndicator, TouchableOpacity, Image } from 'react-native';
+import React, { useEffect, useState, useRef, useMemo } from 'react';
+import { StyleSheet, Text, View, ScrollView, ActivityIndicator, TouchableOpacity, Image, Animated } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useTheme } from '../components/ThemeContext';
 import { supabase } from '../supabase/client';
+import { useTranslation } from 'react-i18next';
+import { useFocusEffect } from '@react-navigation/native';
+import { ScreenHeader } from '../components/ScreenHeader';
 
 interface StockItem {
   id: string;
@@ -22,10 +25,21 @@ interface StockItem {
 
 export default function StockScreen() {
   const { theme } = useTheme();
+  const { t } = useTranslation();
+  const scrollViewRef = useRef<ScrollView>(null);
   const [stockItems, setStockItems] = useState<StockItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [selectedCategory, setSelectedCategory] = useState<string>('all');
+  const [isFilterExpanded, setIsFilterExpanded] = useState(false);
+  const filterHeightAnim = useRef(new Animated.Value(0)).current;
+
+  useFocusEffect(
+    React.useCallback(() => {
+      scrollViewRef.current?.scrollTo({ y: 0, animated: false });
+    }, [])
+  );
 
   // Helper function to get full image URL from Supabase Storage
   const getImageUrl = (filename: string | null | undefined): string | null => {
@@ -87,14 +101,60 @@ export default function StockScreen() {
     setRefreshing(false);
   };
 
+  // Extract unique categories dynamically from stock data
+  const availableCategories = useMemo(() => {
+    const categorySet = new Set<string>();
+    stockItems.forEach(item => {
+      const menuItem = Array.isArray(item.menu_items) ? item.menu_items[0] : item.menu_items;
+      const category = Array.isArray(menuItem?.categories) ? menuItem.categories[0] : menuItem?.categories;
+      if (category?.name) {
+        categorySet.add(category.name);
+      }
+    });
+    return Array.from(categorySet).sort();
+  }, [stockItems]);
+
+  // Toggle filter panel with animation
+  const toggleFilterPanel = () => {
+    const toValue = isFilterExpanded ? 0 : 1;
+    setIsFilterExpanded(!isFilterExpanded);
+    
+    Animated.spring(filterHeightAnim, {
+      toValue,
+      useNativeDriver: false,
+      tension: 50,
+      friction: 8,
+    }).start();
+  };
+
+  // Handle category selection
+  const handleCategorySelect = (category: string) => {
+    setSelectedCategory(category);
+    toggleFilterPanel(); // Close panel after selection
+  };
+
+  // Client-side filtering based on selected category
+  const filteredItems = useMemo(() => {
+    if (selectedCategory === 'all') {
+      return stockItems;
+    }
+    
+    return stockItems.filter(item => {
+      const menuItem = Array.isArray(item.menu_items) ? item.menu_items[0] : item.menu_items;
+      const category = Array.isArray(menuItem?.categories) ? menuItem.categories[0] : menuItem?.categories;
+      const categoryName = category?.name || '';
+      return categoryName === selectedCategory;
+    });
+  }, [stockItems, selectedCategory]);
+
   const getStockStatus = (item: StockItem) => {
     const threshold = item.reorder_point || 10;
     if (item.current_stock === 0) {
-      return { status: 'Out of Stock', color: theme.negative };
+      return { status: t('stock.outOfStock'), color: theme.negative };
     } else if (item.current_stock <= threshold) {
-      return { status: 'Low Stock', color: '#f59e0b' };
+      return { status: t('stock.lowStock'), color: '#f59e0b' };
     } else {
-      return { status: 'In Stock', color: theme.positive };
+      return { status: t('stock.inStock'), color: theme.positive };
     }
   };
 
@@ -102,23 +162,6 @@ export default function StockScreen() {
     container: {
       flex: 1,
       backgroundColor: theme.background,
-    },
-    headerContainer: {
-      backgroundColor: '#ff6b35',
-      paddingHorizontal: 20,
-      paddingTop: 16,
-      paddingBottom: 16,
-    },
-    title: {
-      color: '#ffffff',
-      fontSize: 24,
-      fontWeight: '700',
-      marginBottom: 4,
-    },
-    subtitle: {
-      color: '#ffffff',
-      fontSize: 14,
-      opacity: 0.9,
     },
     listContent: {
       padding: 16,
@@ -234,6 +277,71 @@ export default function StockScreen() {
       fontSize: 16,
       fontWeight: '700',
     },
+    filterButton: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      backgroundColor: theme.surface,
+      marginHorizontal: 16,
+      marginTop: 16,
+      marginBottom: 8,
+      paddingHorizontal: 16,
+      paddingVertical: 12,
+      borderRadius: 12,
+      borderWidth: 1,
+      borderColor: theme.border,
+    },
+    filterButtonText: {
+      color: theme.white,
+      fontSize: 16,
+      fontWeight: '600',
+      flex: 1,
+    },
+    filterButtonBadge: {
+      backgroundColor: theme.accent,
+      paddingHorizontal: 8,
+      paddingVertical: 2,
+      borderRadius: 10,
+      marginRight: 8,
+    },
+    filterButtonBadgeText: {
+      color: '#ffffff',
+      fontSize: 12,
+      fontWeight: '700',
+    },
+    filterPanel: {
+      backgroundColor: theme.surface,
+      marginHorizontal: 16,
+      marginBottom: 8,
+      borderRadius: 12,
+      borderWidth: 1,
+      borderColor: theme.border,
+      overflow: 'hidden',
+    },
+    categoryItem: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingHorizontal: 16,
+      paddingVertical: 14,
+      borderBottomWidth: 1,
+      borderBottomColor: theme.border,
+    },
+    categoryItemLast: {
+      borderBottomWidth: 0,
+    },
+    categoryItemSelected: {
+      backgroundColor: theme.accent + '15',
+    },
+    categoryItemText: {
+      color: theme.text,
+      fontSize: 15,
+      fontWeight: '500',
+    },
+    categoryItemTextSelected: {
+      color: theme.accent,
+      fontWeight: '700',
+    },
   });
 
   if (loading) {
@@ -301,7 +409,7 @@ export default function StockScreen() {
         
         <View style={styles.stockInfo}>
           <Text style={styles.stockQuantity}>{item.current_stock}</Text>
-          <Text style={styles.stockUnit}>units</Text>
+          <Text style={styles.stockUnit}>{t('stock.units')}</Text>
         </View>
       </View>
     );
@@ -309,29 +417,119 @@ export default function StockScreen() {
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: '#ff6b35' }]} edges={['top']}>
-      <ScrollView style={{ backgroundColor: theme.background }}>
-        <View style={styles.headerContainer}>
-          <Text style={styles.title}>Stock Inventory</Text>
-          <Text style={styles.subtitle}>
-            {stockItems.length} items tracked
+      <ScrollView ref={scrollViewRef} style={{ backgroundColor: theme.background }}>
+        <ScreenHeader 
+          title={t('headers.stock')} 
+          subtitle={t('headers.stockSubtitle', { count: filteredItems.length })} 
+        />
+        
+        {/* Filter Button */}
+        <TouchableOpacity 
+          style={styles.filterButton}
+          onPress={toggleFilterPanel}
+          activeOpacity={0.7}
+        >
+          <MaterialCommunityIcons 
+            name="filter-variant" 
+            size={20} 
+            color={theme.accent} 
+          />
+          <Text style={styles.filterButtonText}>
+            {selectedCategory === 'all' ? t('buttons.filter') : selectedCategory}
           </Text>
-        </View>
+          {selectedCategory !== 'all' && (
+            <View style={styles.filterButtonBadge}>
+              <Text style={styles.filterButtonBadgeText}>1</Text>
+            </View>
+          )}
+          <MaterialCommunityIcons 
+            name={isFilterExpanded ? "chevron-up" : "chevron-down"} 
+            size={24} 
+            color={theme.muted} 
+          />
+        </TouchableOpacity>
+        
+        {/* Collapsible Filter Panel */}
+        <Animated.View 
+          style={[
+            styles.filterPanel,
+            {
+              maxHeight: filterHeightAnim.interpolate({
+                inputRange: [0, 1],
+                outputRange: [0, 400], // Max height for scrollable categories
+              }),
+              opacity: filterHeightAnim,
+            }
+          ]}
+        >
+          {/* All Option */}
+          <TouchableOpacity
+            style={[
+              styles.categoryItem,
+              selectedCategory === 'all' && styles.categoryItemSelected,
+            ]}
+            onPress={() => handleCategorySelect('all')}
+            activeOpacity={0.7}
+          >
+            <Text style={[
+              styles.categoryItemText,
+              selectedCategory === 'all' && styles.categoryItemTextSelected,
+            ]}>
+              {t('stock.all')}
+            </Text>
+            {selectedCategory === 'all' && (
+              <MaterialCommunityIcons 
+                name="check" 
+                size={20} 
+                color={theme.accent} 
+              />
+            )}
+          </TouchableOpacity>
+          
+          {/* Dynamic Categories */}
+          {availableCategories.map((category, index) => (
+            <TouchableOpacity
+              key={category}
+              style={[
+                styles.categoryItem,
+                index === availableCategories.length - 1 && styles.categoryItemLast,
+                selectedCategory === category && styles.categoryItemSelected,
+              ]}
+              onPress={() => handleCategorySelect(category)}
+              activeOpacity={0.7}
+            >
+              <Text style={[
+                styles.categoryItemText,
+                selectedCategory === category && styles.categoryItemTextSelected,
+              ]}>
+                {category}
+              </Text>
+              {selectedCategory === category && (
+                <MaterialCommunityIcons 
+                  name="check" 
+                  size={20} 
+                  color={theme.accent} 
+                />
+              )}
+            </TouchableOpacity>
+          ))}
+        </Animated.View>
         
         <View style={styles.listContent}>
-          {stockItems.length === 0 ? (
+          {filteredItems.length === 0 ? (
             <View style={styles.emptyContainer}>
               <MaterialCommunityIcons 
                 name="package-variant-closed" 
                 size={64} 
                 color={theme.muted} 
               />
-              <Text style={styles.emptyText}>No stock items available</Text>
+              <Text style={styles.emptyText}>{t('stock.emptyTitle')}</Text>
               <Text style={[styles.emptyText, { fontSize: 14, marginTop: 4 }]}>
-                Add items to track inventory
+                {selectedCategory === 'all' ? t('stock.emptySubtitle') : `No items in ${selectedCategory}`}
               </Text>
             </View>
           ) : (
-            stockItems.map((item) => renderItem({ item }))
+            filteredItems.map((item) => renderItem({ item }))
           )}
         </View>
       </ScrollView>

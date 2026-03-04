@@ -6,9 +6,11 @@ import { useTheme } from '../components/ThemeContext';
 import { supabase } from '../supabase/client';
 import CustomAlert from '../components/CustomAlert';
 import { useRouter } from 'expo-router';
+import { useTranslation } from 'react-i18next';
 
 export default function EditProfile() {
   const { theme } = useTheme();
+  const { t } = useTranslation();
   const router = useRouter();
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -53,7 +55,7 @@ export default function EditProfile() {
       
       if (error) throw error;
       
-      showAlert('success', 'Profile updated successfully!');
+      showAlert('success', t('editProfile.success'));
       
       // Navigate back to profile screen after a short delay
       setTimeout(() => {
@@ -61,7 +63,7 @@ export default function EditProfile() {
       }, 1500);
     } catch (error) {
       console.error('Error updating profile:', error);
-      showAlert('error', 'Failed to update profile');
+      showAlert('error', t('editProfile.error'));
       setSaving(false);
     }
   };
@@ -88,7 +90,7 @@ export default function EditProfile() {
           >
             <MaterialCommunityIcons name="arrow-left" size={24} color="#ffffff" />
           </TouchableOpacity>
-          <Text style={styles.pageTitle}>Edit Profile</Text>
+          <Text style={styles.pageTitle}>{t('headers.editProfile')}</Text>
         </View>
         
         <View style={styles.contentContainer}>
@@ -99,7 +101,7 @@ export default function EditProfile() {
 
           {/* Editable Fields */}
           <View style={[styles.cardContainer, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-            <Text style={[styles.sectionLabel, { color: theme.white }]}>Name</Text>
+            <Text style={[styles.sectionLabel, { color: theme.white }]}>{t('profile.name')}</Text>
             <TextInput
               style={[
                 styles.input, 
@@ -111,13 +113,13 @@ export default function EditProfile() {
               ]}
               value={name}
               onChangeText={setName}
-              placeholder="Enter your name"
+              placeholder={t('editProfile.namePlaceholder')}
               placeholderTextColor={theme.muted}
             />
           </View>
 
           <View style={[styles.cardContainer, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-            <Text style={[styles.sectionLabel, { color: theme.white }]}>Phone Number</Text>
+            <Text style={[styles.sectionLabel, { color: theme.white }]}>{t('profile.phone')}</Text>
             <TextInput
               style={[
                 styles.input, 
@@ -129,7 +131,7 @@ export default function EditProfile() {
               ]}
               value={phone}
               onChangeText={setPhone}
-              placeholder="Enter your phone number"
+              placeholder={t('editProfile.phonePlaceholder')}
               placeholderTextColor={theme.muted}
               keyboardType="phone-pad"
             />
@@ -144,7 +146,7 @@ export default function EditProfile() {
             {saving ? (
               <ActivityIndicator color="#ffffff" />
             ) : (
-              <Text style={styles.buttonText}>Save Changes</Text>
+              <Text style={styles.buttonText}>{t('buttons.save')}</Text>
             )}
           </TouchableOpacity>
         </View>
@@ -169,7 +171,9 @@ const styles = StyleSheet.create({
     backgroundColor: '#ff6b35',
     paddingHorizontal: 20,
     paddingTop: 16,
-    paddingBottom: 16,
+    paddingBottom: 24,
+    borderBottomLeftRadius: 20,
+    borderBottomRightRadius: 20,
     flexDirection: 'row',
     alignItems: 'center',
   },
